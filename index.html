@@ -230,6 +230,12 @@
   .tag { display: inline-block; font-size: 11.5px; font-weight: 700; padding: 2px 8px; border-radius: 999px; background: var(--brand-soft); color: var(--brand-ink); }
   .tag.off { background: var(--neutral-soft); color: var(--muted); }
   .tag.hit { background: var(--danger-soft); color: var(--down); }
+  .tag.warn { background: var(--warn-bg); color: var(--warn-ink); }
+  .form-actions { display: flex; gap: 8px; flex: 1 1 100%; }
+  .form-actions .btn { flex: 1; }
+  .sub-title { padding: 12px 16px 4px; font-weight: 700; border-top: 1px solid var(--line); }
+  .row .lines { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
+  .row .lines div + div { margin-top: 2px; }
   .foot { text-align: center; font-size: 12px; color: var(--muted); margin: 18px 0 6px; }
   .toast {
     position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -327,12 +333,55 @@
     <h2>Posições</h2>
     <div class="card">
       <div id="portfolio"></div>
-      <form class="inline" id="addPosForm" autocomplete="off">
-        <input class="grow" id="posTicker" placeholder="Código" aria-label="Código da ação" maxlength="12">
-        <input class="grow" id="posQty" placeholder="Quantidade" inputmode="decimal" aria-label="Quantidade">
-        <input class="grow" id="posAvg" placeholder="Preço médio (R$)" inputmode="decimal" aria-label="Preço médio">
-        <button class="btn" type="submit">Salvar posição</button>
+    </div>
+
+    <h2 id="tradeTitle">Nova operação</h2>
+    <div class="card">
+      <form class="inline" id="tradeForm" autocomplete="off" style="border-top:0">
+        <select id="trType" aria-label="Compra ou venda">
+          <option value="C">Compra</option>
+          <option value="V">Venda</option>
+        </select>
+        <input class="grow" id="trTicker" placeholder="Código" aria-label="Código da ação" maxlength="12">
+        <input class="grow" id="trQty" placeholder="Quantidade" inputmode="decimal" aria-label="Quantidade">
+        <input class="grow" id="trPrice" placeholder="Preço (R$)" inputmode="decimal" aria-label="Preço por ação">
+        <input class="grow" id="trDate" type="date" aria-label="Data da operação">
+        <input class="grow" id="trCosts" placeholder="Custos (opcional)" inputmode="decimal" aria-label="Custos: corretagem e taxas (opcional)">
+        <div class="form-actions">
+          <button class="btn secondary" type="button" id="trCancel" hidden>Cancelar</button>
+          <button class="btn" type="submit" id="trSubmit">Salvar operação</button>
+        </div>
       </form>
+      <div class="pad muted" style="padding-top:0">O preço médio é calculado sozinho a cada compra. Os custos (corretagem e taxas) entram no preço médio da compra e são descontados do valor da venda.</div>
+    </div>
+
+    <h2>Histórico</h2>
+    <div class="card"><div id="history"></div></div>
+
+    <h2>Imposto de renda</h2>
+    <div class="card">
+      <label class="field"><span>Ano da declaração (situação em 31/12)</span><select id="irYear"></select></label>
+      <div id="irWarn"></div>
+      <div class="sub-title" id="irPosTitle"></div>
+      <div id="irPos"></div>
+      <div class="sub-title" id="irSalesTitle"></div>
+      <div id="irSales"></div>
+      <div class="btn-row">
+        <button class="btn secondary" id="csvPosBtn">Exportar posição (CSV)</button>
+        <button class="btn secondary" id="csvSalesBtn">Exportar vendas (CSV)</button>
+      </div>
+      <div class="sub-title">Extrato de um período</div>
+      <div class="ranges" id="stQuick" style="padding-top:8px">
+        <button type="button" data-st="month">Este mês</button>
+        <button type="button" data-st="lastMonth">Mês passado</button>
+        <button type="button" data-st="year">Ano escolhido</button>
+      </div>
+      <form class="inline" id="stForm" autocomplete="off" style="border-top:0;padding-top:0">
+        <label class="grow muted">De<input id="stFrom" type="date" style="width:100%" aria-label="Início do período"></label>
+        <label class="grow muted">Até<input id="stTo" type="date" style="width:100%" aria-label="Fim do período"></label>
+        <div class="form-actions"><button class="btn secondary" type="submit">Exportar extrato (CSV)</button></div>
+      </form>
+      <div class="pad muted">Os números são uma ajuda para preencher a declaração, calculados com o que você lançou aqui. Confira com as notas e o informe da sua corretora.</div>
     </div>
     <p class="foot">Sua carteira fica guardada só neste aparelho. Ela nunca é enviada ao GitHub.</p>
   </section>
@@ -455,7 +504,7 @@
 
 // Versão do app. Mude a cada nova versão, junto com a ESPECIFICACAO.md:
 // é com este número que o app instalado descobre que há versão nova.
-const APP_VERSION = '1.7.0';
+const APP_VERSION = '1.8.0';
 
 const API = 'https://brapi.dev/api';
 // Dólar: AwesomeAPI, gratuita e sem token. O token da brapi nunca vai para lá.
@@ -492,7 +541,8 @@ const PRICE_FORMATS = {
 function defaultState() {
   return {
     watchlist: TEST_TICKERS.slice(),
-    portfolio: [],   // { id, ticker, qty, avg }
+    trades: [],      // operações: { id, ticker, type: 'C'|'V', date: 'AAAA-MM-DD', qty, price, costs, initial?, dateUnconfirmed? }
+    portfolio: [],   // { id, ticker, qty, avg } — calculado a partir de trades (rebuildPortfolio), nunca digitado
     alerts: [],      // { id, ticker, op: 'acima'|'abaixo', value, active, triggeredAt }
     settings: { token: '', refreshMin: 15, theme: 'auto', chartType: 'linha' } // theme: 'auto' | 'light' | 'dark'; chartType: 'linha' | 'velas'
   };
@@ -509,9 +559,16 @@ function loadState() {
     if (!THEMES.includes(settings.theme)) settings.theme = 'auto';
     // Dados de versões anteriores não têm tipo de gráfico: entram na linha.
     if (!CHART_TYPES.includes(settings.chartType)) settings.chartType = 'linha';
+    const oldPortfolio = Array.isArray(s.portfolio) ? s.portfolio : [];
+    // Versões até a 1.7.0 não têm histórico: cada posição vira uma "compra inicial"
+    // com a mesma quantidade e o mesmo preço médio, e a data fica para confirmar.
+    const hasTrades = Array.isArray(s.trades);
+    const trades = hasTrades ? s.trades.map(normTrade).filter(Boolean) : migratePortfolio(oldPortfolio);
     return {
+      _migrated: !hasTrades && trades.length > 0,
       watchlist: Array.isArray(s.watchlist) ? s.watchlist : d.watchlist,
-      portfolio: Array.isArray(s.portfolio) ? s.portfolio : [],
+      trades,
+      portfolio: [],
       alerts: Array.isArray(s.alerts) ? s.alerts : [],
       settings
     };
@@ -521,6 +578,81 @@ function loadState() {
 }
 
 let state = loadState();
+rebuildPortfolio();
+
+/* ---------- Operações, preço médio e imposto de renda ---------- */
+function todayYMD() {
+  const d = new Date();
+  return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+}
+function fmtDate(ymd) { const [y, m, d] = ymd.split('-'); return d + '/' + m + '/' + y; }
+
+// Confere e limpa uma operação (do aparelho ou de um backup). Devolve null se não servir.
+function normTrade(t) {
+  if (!t || typeof t.ticker !== 'string' || cleanTicker(t.ticker) !== t.ticker) return null;
+  if (t.type !== 'C' && t.type !== 'V') return null;
+  if (typeof t.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(t.date)) return null;
+  const qty = Number(t.qty), price = Number(t.price), costs = Number(t.costs || 0);
+  if (!(qty > 0) || !(price > 0) || !(costs >= 0)) return null;
+  const o = { id: String(t.id || uid()), ticker: t.ticker, type: t.type, date: t.date, qty, price, costs };
+  if (t.initial) o.initial = true;
+  if (t.dateUnconfirmed) o.dateUnconfirmed = true;
+  return o;
+}
+
+function migratePortfolio(list) {
+  const today = todayYMD();
+  return list.filter((p) => p && typeof p.ticker === 'string' && cleanTicker(p.ticker) === p.ticker && Number(p.qty) > 0 && Number(p.avg) > 0)
+    .map((p) => ({ id: uid(), ticker: p.ticker, type: 'C', date: today, qty: Number(p.qty), price: Number(p.avg), costs: 0, initial: true, dateUnconfirmed: true }));
+}
+
+// Ordem de cálculo: por data; no mesmo dia, compras antes das vendas.
+function sortTrades(list) {
+  return list.slice().sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : a.type === b.type ? 0 : a.type === 'C' ? -1 : 1));
+}
+
+// Refaz as contas do zero, operação por operação, até a data "until" (inclusive), se houver.
+// Compra: soma quantidade e custo (preço × quantidade + custos); preço médio = custo ÷ quantidade.
+// Venda: o preço médio não muda; resultado = valor da venda − custos − preço médio × quantidade.
+function computeBook(list, until) {
+  const pos = {}, sales = [], ledger = []; // ledger: cada operação com a posição logo depois dela
+  let error = null;
+  const buyDays = new Set(list.filter((t) => t.type === 'C').map((t) => t.ticker + '|' + t.date));
+  for (const t of sortTrades(list)) {
+    if (until && t.date > until) break;
+    const p = pos[t.ticker] || (pos[t.ticker] = { qty: 0, cost: 0, unconfirmed: false });
+    const costs = t.costs || 0;
+    if (t.type === 'C') {
+      p.qty += t.qty; p.cost += t.qty * t.price + costs;
+      if (t.dateUnconfirmed) p.unconfirmed = true;
+      ledger.push({ trade: t, qty: p.qty, cost: p.cost, result: null, dayTrade: false });
+    } else {
+      if (t.qty > p.qty + 1e-9) { if (!error) error = { trade: t, held: p.qty }; continue; }
+      const avg = p.qty ? p.cost / p.qty : 0;
+      const gross = t.qty * t.price, basis = avg * t.qty;
+      sales.push({ trade: t, avg, gross, net: gross - costs, result: gross - costs - basis, dayTrade: buyDays.has(t.ticker + '|' + t.date) });
+      p.qty -= t.qty; p.cost -= basis;
+      if (p.qty < 1e-9) { p.qty = 0; p.cost = 0; p.unconfirmed = false; }
+      const sale = sales[sales.length - 1];
+      ledger.push({ trade: t, qty: p.qty, cost: p.cost, result: sale.result, dayTrade: sale.dayTrade });
+    }
+  }
+  return { pos, sales, ledger, error };
+}
+
+function rebuildPortfolio() {
+  const { pos } = computeBook(state.trades);
+  state.portfolio = Object.keys(pos).filter((k) => pos[k].qty > 0).sort()
+    .map((k) => ({ id: k, ticker: k, qty: pos[k].qty, avg: pos[k].cost / pos[k].qty, unconfirmed: pos[k].unconfirmed }));
+}
+
+// Mensagem quando uma lista de operações deixaria alguma venda maior que a quantidade que havia.
+function tradesProblem(list) {
+  const e = computeBook(list).error;
+  if (!e) return '';
+  return 'Em ' + fmtDate(e.trade.date) + ' você tinha ' + num.format(e.held) + ' ' + e.trade.ticker +
+    ', menos que a venda de ' + num.format(e.trade.qty) + '. Confira as datas e quantidades.';
+}
 
 function saveState() {
   try { localStorage.setItem(STORAGE_KEY, JSON.stringify(state)); }
@@ -922,7 +1054,7 @@ function renderPortfolio() {
   const el = $('portfolio');
   let invested = 0, current = 0, priced = 0;
   if (!state.portfolio.length) {
-    el.innerHTML = '<div class="empty">Nenhuma posição ainda. Cadastre abaixo: código, quantidade e preço médio.</div>';
+    el.innerHTML = '<div class="empty">Nenhuma posição ainda. Lance sua primeira compra em Nova operação, logo abaixo.</div>';
   } else {
     el.innerHTML = state.portfolio.map((p) => {
       const q = quotes[p.ticker];
@@ -940,9 +1072,10 @@ function renderPortfolio() {
         right = '<div class="right"><div class="err">' + esc((q && q.error) || 'Sem cotação') + '</div></div>';
       }
       return '<div class="row"><div><div class="sym">' + esc(p.ticker) + '</div>' +
-        '<div class="name">' + num.format(p.qty) + ' × ' + brl.format(p.avg) + '</div></div>' +
+        '<div class="name">' + num.format(p.qty) + ' × ' + brl.format(p.avg) + ' (preço médio)</div>' +
+        (p.unconfirmed ? '<span class="tag warn">data a confirmar</span>' : '') + '</div>' +
         '<div style="display:flex;align-items:center;gap:6px">' + right +
-        '<button class="x" data-remove-pos="' + esc(p.id) + '" aria-label="Remover posição ' + esc(p.ticker) + '">×</button></div></div>';
+        '<button class="x" data-remove-pos="' + esc(p.ticker) + '" aria-label="Remover posição ' + esc(p.ticker) + '">×</button></div></div>';
     }).join('');
   }
   const pl = current - priced;
@@ -982,6 +1115,100 @@ function renderAlerts() {
   else st.textContent = '';
 }
 
+const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+const HISTORY_PAGE = 30;
+let historyAll = false;          // mostrar o histórico inteiro (só em memória)
+let irYear = new Date().getFullYear(); // ano escolhido na seção de imposto de renda (só em memória)
+
+function renderHistory() {
+  const el = $('history');
+  if (!state.trades.length) { el.innerHTML = '<div class="empty">Nenhuma operação lançada.</div>'; return; }
+  const list = sortTrades(state.trades).reverse(); // mais recentes primeiro
+  const shown = historyAll ? list : list.slice(0, HISTORY_PAGE);
+  el.innerHTML = shown.map((t) => {
+    const buy = t.type === 'C';
+    const total = t.qty * t.price + (buy ? 1 : -1) * (t.costs || 0);
+    return '<div class="row"><div>' +
+      '<div class="sym">' + esc(t.ticker) + ' <span class="tag' + (buy ? '' : ' hit') + '">' + (t.initial ? 'Compra inicial' : buy ? 'Compra' : 'Venda') + '</span></div>' +
+      '<div class="name wrap">' + fmtDate(t.date) + ' · ' + num.format(t.qty) + ' × ' + brl.format(t.price) +
+      (t.costs ? ' · custos ' + brl.format(t.costs) : '') + '</div>' +
+      (t.dateUnconfirmed ? '<span class="tag warn">data a confirmar</span>' : '') + '</div>' +
+      '<div style="display:flex;align-items:center;gap:2px"><div class="right"><div class="price">' + brl.format(total) + '</div></div>' +
+      '<button class="x" data-edit-trade="' + esc(t.id) + '" aria-label="Corrigir operação">✎</button>' +
+      '<button class="x" data-remove-trade="' + esc(t.id) + '" aria-label="Apagar operação">×</button></div></div>';
+  }).join('') + (shown.length < list.length ?
+    '<div class="btn-row"><button class="btn secondary small" data-history-all="1">Mostrar todas as ' + list.length + ' operações</button></div>' : '');
+}
+
+// Posição de cada ação em 31/12 do ano e do ano anterior (o que a ficha Bens e Direitos pede).
+function irPositions(y) {
+  const prev = computeBook(state.trades, (y - 1) + '-12-31').pos;
+  const cur = computeBook(state.trades, y + '-12-31').pos;
+  const keys = new Set(Object.keys(prev).filter((k) => prev[k].qty > 0).concat(Object.keys(cur).filter((k) => cur[k].qty > 0)));
+  return Array.from(keys).sort().map((k) => ({
+    ticker: k,
+    prevQty: prev[k] ? prev[k].qty : 0, prevCost: prev[k] ? prev[k].cost : 0,
+    qty: cur[k] ? cur[k].qty : 0, cost: cur[k] ? cur[k].cost : 0,
+    unconfirmed: !!((cur[k] && cur[k].unconfirmed) || (prev[k] && prev[k].unconfirmed))
+  }));
+}
+
+function yearSales(y) {
+  return computeBook(state.trades).sales.filter((s) => s.trade.date.slice(0, 4) === String(y));
+}
+
+function renderIrpf() {
+  const now = new Date().getFullYear();
+  let first = now;
+  state.trades.forEach((t) => { first = Math.min(first, Number(t.date.slice(0, 4))); });
+  if (irYear > now || irYear < first) irYear = now;
+  const opts = [];
+  for (let y = now; y >= first; y--) opts.push('<option value="' + y + '">' + y + ' (declaração de ' + (y + 1) + ')</option>');
+  $('irYear').innerHTML = opts.join('');
+  $('irYear').value = String(irYear);
+  const y = irYear;
+
+  const pending = state.trades.filter((t) => t.dateUnconfirmed).length;
+  $('irWarn').innerHTML = pending ? '<div class="pad" style="padding-top:0"><div class="notice" style="margin:0">' + pending +
+    (pending === 1 ? ' compra inicial está' : ' compras iniciais estão') + ' com <b>data a confirmar</b>. Corrija a data no Histórico (✎) para a posição de anos anteriores ficar certa.</div></div>' : '';
+
+  $('irPosTitle').textContent = 'Posição em 31/12/' + (y - 1) + ' e 31/12/' + y + ' (pelo custo)';
+  const rows = irPositions(y);
+  let tPrev = 0, tCur = 0;
+  $('irPos').innerHTML = rows.length ? rows.map((r) => {
+    tPrev += r.prevCost; tCur += r.cost;
+    return '<div class="row"><div><div class="sym">' + esc(r.ticker) + '</div>' +
+      '<div class="name wrap">' + (r.qty ? num.format(r.qty) + ' ações · preço médio ' + brl.format(r.cost / r.qty) : 'Vendida até 31/12/' + y) + '</div>' +
+      (r.unconfirmed ? '<span class="tag warn">data a confirmar</span>' : '') + '</div>' +
+      '<div class="lines"><div class="muted">' + (y - 1) + ': ' + brl.format(r.prevCost) + '</div><div><b>' + y + ': ' + brl.format(r.cost) + '</b></div></div></div>';
+  }).join('') + '<div class="row"><div class="sym">Total</div><div class="lines"><div class="muted">' + (y - 1) + ': ' + brl.format(tPrev) +
+    '</div><div><b>' + y + ': ' + brl.format(tCur) + '</b></div></div></div>'
+    : '<div class="empty">Nenhuma ação na carteira em 31/12/' + (y - 1) + ' ou 31/12/' + y + '.</div>';
+
+  $('irSalesTitle').textContent = 'Vendas de ' + y + ', mês a mês';
+  const byMonth = {};
+  yearSales(y).forEach((s) => {
+    const m = Number(s.trade.date.slice(5, 7));
+    const b = byMonth[m] || (byMonth[m] = { sold: 0, result: 0, n: 0, tickers: new Set(), dayTrade: false });
+    b.sold += s.gross; b.result += s.result; b.n++; b.tickers.add(s.trade.ticker); if (s.dayTrade) b.dayTrade = true;
+  });
+  const months = Object.keys(byMonth).map(Number).sort((a, b) => a - b);
+  let yearResult = 0;
+  $('irSales').innerHTML = months.length ? months.map((m) => {
+    const b = byMonth[m];
+    yearResult += b.result;
+    return '<div class="row"><div><div class="sym">' + MONTHS[m - 1] + '</div>' +
+      '<div class="name wrap">' + b.n + (b.n === 1 ? ' venda: ' : ' vendas: ') + esc(Array.from(b.tickers).join(', ')) + '</div>' +
+      (b.sold <= 20000 ? '<span class="tag">vendas até R$ 20 mil</span> ' : '') +
+      (b.dayTrade ? '<span class="tag hit">possível day trade</span>' : '') + '</div>' +
+      '<div class="lines"><div class="muted">Vendido: ' + brl.format(b.sold) + '</div><div class="' + cls(b.result) + '"><b>' +
+      (b.result >= 0 ? '+' : '') + brl.format(b.result) + '</b></div></div></div>';
+  }).join('') + '<div class="row"><div class="sym">Resultado do ano</div><div class="lines"><div class="' + cls(yearResult) + '"><b>' +
+    (yearResult >= 0 ? '+' : '') + brl.format(yearResult) + '</b></div></div></div>' +
+    '<div class="pad muted">Em ações, nas operações comuns, a Receita isenta o lucro do mês em que o total vendido fica até R$ 20.000. Day trade, fundos imobiliários e ETFs seguem outras regras, que o app não calcula.</div>'
+    : '<div class="empty">Nenhuma venda lançada em ' + y + '.</div>';
+}
+
 function renderSettings() {
   $('tokenInput').value = state.settings.token ? '••••••••••' : '';
   $('tokenInput').dataset.masked = state.settings.token ? '1' : '';
@@ -995,6 +1222,8 @@ function renderAll() {
   renderIndices();
   renderWatchlist();
   renderPortfolio();
+  renderHistory();
+  renderIrpf();
   renderAlerts();
   if (detail.ticker) renderDetailHead();
 }
@@ -1522,30 +1751,179 @@ $('addWatchForm').addEventListener('submit', (e) => {
   fetchQuote(t).then((q) => { quotes[t] = q; }).catch((err) => { quotes[t] = { error: err.message }; }).then(() => { checkAlerts(); renderAll(); });
 });
 
-$('addPosForm').addEventListener('submit', (e) => {
+let editingTradeId = null; // operação aberta para correção no formulário (só em memória)
+
+function resetTradeForm() {
+  editingTradeId = null;
+  ['trTicker', 'trQty', 'trPrice', 'trCosts'].forEach((id) => { $(id).value = ''; });
+  $('trType').value = 'C';
+  $('trDate').value = todayYMD();
+  $('trSubmit').textContent = 'Salvar operação';
+  $('trCancel').hidden = true;
+  $('tradeTitle').textContent = 'Nova operação';
+}
+
+function editTrade(id) {
+  const t = state.trades.find((x) => x.id === id);
+  if (!t) return;
+  editingTradeId = id;
+  $('trType').value = t.type;
+  $('trTicker').value = t.ticker;
+  $('trQty').value = num.format(t.qty);
+  $('trPrice').value = pctFmt.format(t.price);
+  $('trDate').value = t.date;
+  $('trCosts').value = t.costs ? pctFmt.format(t.costs) : '';
+  $('trSubmit').textContent = 'Salvar correção';
+  $('trCancel').hidden = false;
+  $('tradeTitle').textContent = 'Corrigir operação';
+  $('tradeTitle').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+
+$('tradeForm').addEventListener('submit', (e) => {
   e.preventDefault();
-  const t = cleanTicker($('posTicker').value);
-  const qty = parseNum($('posQty').value);
-  const avg = parseNum($('posAvg').value);
+  const type = $('trType').value === 'V' ? 'V' : 'C';
+  const t = cleanTicker($('trTicker').value);
+  const qty = parseNum($('trQty').value);
+  const price = parseNum($('trPrice').value);
+  const date = $('trDate').value;
+  const costsTxt = $('trCosts').value.trim();
+  const costs = costsTxt ? parseNum(costsTxt) : 0;
   if (!t) { toast('Digite um código válido'); return; }
   if (!(qty > 0)) { toast('Quantidade precisa ser maior que zero'); return; }
-  if (!(avg > 0)) { toast('Preço médio precisa ser maior que zero'); return; }
-  const existing = state.portfolio.find((p) => p.ticker === t);
-  if (existing) { existing.qty = qty; existing.avg = avg; toast('Posição de ' + t + ' atualizada'); }
-  else { state.portfolio.push({ id: uid(), ticker: t, qty, avg }); toast('Posição de ' + t + ' salva'); }
-  ['posTicker', 'posQty', 'posAvg'].forEach((id) => { $(id).value = ''; });
-  saveState(); renderAll();
+  if (!(price > 0)) { toast('Preço precisa ser maior que zero'); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Escolha a data da operação'); return; }
+  if (date > todayYMD()) { toast('A data não pode ser depois de hoje'); return; }
+  if (!(costs >= 0)) { toast('Custos precisam ser um valor em R$ ou ficar em branco'); return; }
+  const trade = { id: editingTradeId || uid(), ticker: t, type, date, qty, price, costs };
+  const old = editingTradeId ? state.trades.find((x) => x.id === editingTradeId) : null;
+  // Corrigir uma compra inicial com outra data confirma a data; manter a mesma data mantém o aviso.
+  if (old && old.initial) { trade.initial = true; if (old.dateUnconfirmed && old.date === date) trade.dateUnconfirmed = true; }
+  const next = old ? state.trades.map((x) => (x.id === old.id ? trade : x)) : state.trades.concat([trade]);
+  const problem = tradesProblem(next);
+  if (problem) { toast(problem); return; }
+  state.trades = next;
+  rebuildPortfolio();
+  saveState();
+  toast((old ? 'Operação corrigida' : (type === 'C' ? 'Compra' : 'Venda') + ' de ' + t + ' salva'));
+  resetTradeForm();
+  renderAll();
   if (!quotes[t]) fetchQuote(t).then((q) => { quotes[t] = q; }).catch((err) => { quotes[t] = { error: err.message }; }).then(renderAll);
 });
+$('trCancel').addEventListener('click', resetTradeForm);
 
 $('portfolio').addEventListener('click', (e) => {
   const rm = e.target.closest('[data-remove-pos]');
   if (!rm) return;
-  const p = state.portfolio.find((x) => x.id === rm.dataset.removePos);
-  if (p && confirm('Remover a posição de ' + p.ticker + '?')) {
-    state.portfolio = state.portfolio.filter((x) => x.id !== p.id);
-    saveState(); renderAll();
+  const tk = rm.dataset.removePos;
+  const n = state.trades.filter((x) => x.ticker === tk).length;
+  if (confirm('Remover ' + tk + ' da carteira? As ' + n + ' operações dela no histórico também serão apagadas.')) {
+    state.trades = state.trades.filter((x) => x.ticker !== tk);
+    if (editingTradeId && !state.trades.some((x) => x.id === editingTradeId)) resetTradeForm();
+    rebuildPortfolio(); saveState(); renderAll();
   }
+});
+
+$('history').addEventListener('click', (e) => {
+  const ed = e.target.closest('[data-edit-trade]');
+  if (ed) { editTrade(ed.dataset.editTrade); return; }
+  const more = e.target.closest('[data-history-all]');
+  if (more) { historyAll = true; renderHistory(); return; }
+  const rm = e.target.closest('[data-remove-trade]');
+  if (!rm) return;
+  const t = state.trades.find((x) => x.id === rm.dataset.removeTrade);
+  if (!t || !confirm('Apagar a ' + (t.type === 'C' ? 'compra' : 'venda') + ' de ' + num.format(t.qty) + ' ' + t.ticker + ' de ' + fmtDate(t.date) + '?')) return;
+  const next = state.trades.filter((x) => x.id !== t.id);
+  const problem = tradesProblem(next);
+  if (problem) { toast('Não dá para apagar: ' + problem); return; }
+  state.trades = next;
+  if (editingTradeId === t.id) resetTradeForm();
+  rebuildPortfolio(); saveState(); renderAll();
+});
+
+$('irYear').addEventListener('change', () => { irYear = Number($('irYear').value); renderIrpf(); setStatementPeriod('year'); });
+
+function csvNum(v, dec) { return v.toFixed(dec).replace('.', ','); }
+function csvQty(v) { return String(Math.round(v * 1e6) / 1e6).replace('.', ','); }
+function downloadCsv(name, rows) {
+  const text = '\ufeff' + rows.map((r) => r.map((c) => {
+    const s = String(c);
+    return /[;"\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s;
+  }).join(';')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+$('csvPosBtn').addEventListener('click', () => {
+  const y = irYear;
+  const rows = [['Código', 'Quantidade em 31/12/' + (y - 1), 'Custo total em 31/12/' + (y - 1) + ' (R$)',
+    'Quantidade em 31/12/' + y, 'Preço médio em 31/12/' + y + ' (R$)', 'Custo total em 31/12/' + y + ' (R$)', 'Data a confirmar']];
+  irPositions(y).forEach((r) => rows.push([r.ticker, csvQty(r.prevQty), csvNum(r.prevCost, 2), csvQty(r.qty),
+    r.qty ? csvNum(r.cost / r.qty, 4) : '', csvNum(r.cost, 2), r.unconfirmed ? 'sim' : '']));
+  downloadCsv('monitor-acoes-posicao-31-12-' + y + '.csv', rows);
+  toast('CSV da posição exportado');
+});
+
+// Extrato de um período: saldo no dia anterior ao início, todas as operações do período em ordem
+// (com a posição depois de cada uma) e saldo no último dia.
+function addDays(ymd, n) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + n);
+  return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+}
+function setStatementPeriod(kind) {
+  const today = todayYMD();
+  let from, to;
+  if (kind === 'month') { from = today.slice(0, 8) + '01'; to = today; }
+  else if (kind === 'lastMonth') { to = addDays(today.slice(0, 8) + '01', -1); from = to.slice(0, 8) + '01'; }
+  else { from = irYear + '-01-01'; to = irYear + '-12-31' < today ? irYear + '-12-31' : today; }
+  $('stFrom').value = from; $('stTo').value = to;
+}
+$('stQuick').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) setStatementPeriod(b.dataset.st); });
+
+function statementSaldo(rows, label, untilYMD) {
+  const pos = computeBook(state.trades, untilYMD).pos;
+  Object.keys(pos).sort().forEach((k) => {
+    const p = pos[k];
+    if (p.qty > 0) rows.push([fmtDate(untilYMD), label, k, '', '', '', '', csvQty(p.qty), csvNum(p.cost / p.qty, 4), csvNum(p.cost, 2), '', '']);
+  });
+}
+
+$('stForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const from = $('stFrom').value, to = $('stTo').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) { toast('Escolha as datas De e Até'); return; }
+  if (from > to) { toast('A data De precisa ser antes da data Até'); return; }
+  const rows = [['Data', 'Tipo', 'Código', 'Quantidade', 'Preço (R$)', 'Custos (R$)', 'Valor da operação (R$)',
+    'Quantidade depois', 'Preço médio depois (R$)', 'Custo total depois (R$)', 'Resultado da venda (R$)', 'Observação']];
+  statementSaldo(rows, 'Saldo inicial', addDays(from, -1));
+  let n = 0, result = 0;
+  computeBook(state.trades).ledger.filter((l) => l.trade.date >= from && l.trade.date <= to).forEach((l) => {
+    const t = l.trade, buy = t.type === 'C';
+    const obs = [t.initial ? 'compra inicial' : '', t.dateUnconfirmed ? 'data a confirmar' : '', l.dayTrade ? 'possível day trade' : ''].filter(Boolean).join(', ');
+    rows.push([fmtDate(t.date), buy ? 'Compra' : 'Venda', t.ticker, csvQty(t.qty), csvNum(t.price, 2), csvNum(t.costs || 0, 2),
+      csvNum(t.qty * t.price + (buy ? 1 : -1) * (t.costs || 0), 2), csvQty(l.qty), l.qty ? csvNum(l.cost / l.qty, 4) : '',
+      csvNum(l.cost, 2), buy ? '' : csvNum(l.result, 2), obs]);
+    if (!buy) result += l.result;
+    n++;
+  });
+  statementSaldo(rows, 'Saldo final', to);
+  rows.push(['', 'Resultado das vendas no período', '', '', '', '', '', '', '', '', csvNum(result, 2), '']);
+  downloadCsv('monitor-acoes-extrato-' + fmtDate(from).replace(/\//g, '-') + '-a-' + fmtDate(to).replace(/\//g, '-') + '.csv', rows);
+  toast('Extrato exportado (' + n + (n === 1 ? ' operação)' : ' operações)'));
+});
+
+$('csvSalesBtn').addEventListener('click', () => {
+  const y = irYear;
+  const rows = [['Data', 'Mês', 'Código', 'Quantidade', 'Preço de venda (R$)', 'Custos (R$)', 'Valor líquido (R$)',
+    'Preço médio (R$)', 'Resultado (R$)', 'Possível day trade']];
+  yearSales(y).forEach((s) => rows.push([fmtDate(s.trade.date), MONTHS[Number(s.trade.date.slice(5, 7)) - 1], s.trade.ticker,
+    csvQty(s.trade.qty), csvNum(s.trade.price, 2), csvNum(s.trade.costs || 0, 2), csvNum(s.net, 2), csvNum(s.avg, 4),
+    csvNum(s.result, 2), s.dayTrade ? 'sim' : '']));
+  downloadCsv('monitor-acoes-vendas-' + y + '.csv', rows);
+  toast('CSV das vendas exportado');
 });
 
 $('addAlertForm').addEventListener('submit', (e) => {
@@ -1610,7 +1988,7 @@ $('themeSelect').addEventListener('change', () => {
 $('exportBtn').addEventListener('click', () => {
   const data = {
     app: 'monitor-acoes', version: 1, exportedAt: new Date().toISOString(),
-    watchlist: state.watchlist, portfolio: state.portfolio, alerts: state.alerts,
+    watchlist: state.watchlist, trades: state.trades, portfolio: state.portfolio, alerts: state.alerts,
     settings: { refreshMin: state.settings.refreshMin, theme: state.settings.theme, chartType: state.settings.chartType } // o token NÃO vai para o backup
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
@@ -1634,8 +2012,12 @@ $('importFile').addEventListener('change', async () => {
       .map((p) => ({ id: String(p.id || uid()), ticker: p.ticker, qty: Number(p.qty), avg: Number(p.avg) })) : [];
     const al = Array.isArray(d.alerts) ? d.alerts.filter((a) => a && okT(a.ticker) && a.value > 0 && (a.op === 'acima' || a.op === 'abaixo'))
       .map((a) => ({ id: String(a.id || uid()), ticker: a.ticker, op: a.op, value: Number(a.value), active: !!a.active, triggeredAt: a.triggeredAt || null, seen: true })) : [];
-    if (!confirm('Substituir a lista, a carteira e os alertas deste aparelho pelos dados do backup?')) return;
-    state.watchlist = wl; state.portfolio = pf; state.alerts = al;
+    // Backup novo traz o histórico; backup antigo só tem as posições, que viram compras iniciais.
+    const tr = Array.isArray(d.trades) ? d.trades.map(normTrade).filter(Boolean) : migratePortfolio(pf);
+    if (tradesProblem(tr)) throw new Error('o histórico do arquivo tem vendas maiores que a quantidade comprada');
+    if (!confirm('Substituir a lista, a carteira (com o histórico) e os alertas deste aparelho pelos dados do backup?')) return;
+    state.watchlist = wl; state.trades = tr; state.alerts = al;
+    resetTradeForm(); rebuildPortfolio();
     if (d.settings && typeof d.settings.refreshMin === 'number') state.settings.refreshMin = d.settings.refreshMin;
     // Backup antigo, sem tema: o tema deste aparelho fica como está.
     if (d.settings && THEMES.includes(d.settings.theme)) state.settings.theme = d.settings.theme;
@@ -1653,6 +2035,7 @@ $('importFile').addEventListener('change', async () => {
 $('resetBtn').addEventListener('click', () => {
   if (!confirm('Apagar lista, carteira, alertas e token deste aparelho? Exporte um backup antes, se quiser guardar.')) return;
   state = defaultState();
+  resetTradeForm(); rebuildPortfolio();
   saveState(); applyTheme(); renderSettings(); scheduleRefresh(); renderAll();
   toast('Dados apagados');
   refreshAll();
@@ -1805,6 +2188,11 @@ $('syncConfirm').addEventListener('click', () => {
 window.addEventListener('hashchange', handleRadarLink);
 
 /* ---------- Início ---------- */
+// Primeira abertura depois da 1.7.0: grava a migração para a data da compra inicial não mudar.
+if (state._migrated) { delete state._migrated; saveState(); toast('Suas posições viraram compras iniciais no Histórico'); }
+else delete state._migrated;
+resetTradeForm();
+setStatementPeriod('month');
 applyTheme();
 $('appVersion').textContent = 'Versão ' + APP_VERSION;
 renderSettings();
