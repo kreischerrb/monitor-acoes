@@ -161,10 +161,6 @@
   }
   .notice b { font-weight: 700; }
   .update-banner { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-  .alert-banner {
-    background: var(--danger-soft); color: var(--danger-ink); border: 1px solid var(--danger-line); border-radius: 12px;
-    padding: 10px 14px; font-size: 14px; margin: 10px 0;
-  }
   form.inline { display: flex; gap: 8px; flex-wrap: wrap; padding: 12px 16px; border-top: 1px solid var(--line); }
   input, select {
     font: inherit; font-size: 16px; padding: 10px 12px; border-radius: 10px;
@@ -246,6 +242,15 @@
   .sub-title { padding: 12px 16px 4px; font-weight: 700; border-top: 1px solid var(--line); }
   .row .lines { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; flex-shrink: 0; }
   .row .lines div + div { margin-top: 2px; }
+  .cal { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 4px 12px 12px; }
+  .cal-m { font: inherit; text-align: left; border: 1px solid var(--line); background: var(--card); color: var(--ink); border-radius: 10px; padding: 8px; min-height: 86px; cursor: pointer; display: flex; flex-direction: column; align-items: flex-start; justify-content: flex-start; }
+  .cal-m.sel { border-color: var(--brand); box-shadow: 0 0 0 1px var(--brand) inset; background: var(--brand-soft); }
+  .cal-m.future { opacity: .45; }
+  .cal-m .c-n { font-weight: 700; font-size: 13px; margin-bottom: 4px; }
+  .cal-m .c-v { font-size: 12.5px; font-variant-numeric: tabular-nums; }
+  .cal-m .c-r { font-size: 12.5px; font-weight: 700; font-variant-numeric: tabular-nums; margin-bottom: 4px; }
+  .cal-m .tag { font-size: 10.5px; padding: 1px 6px; white-space: nowrap; }
+  .warn-ink { color: var(--warn-ink); }
   .foot { text-align: center; font-size: 12px; color: var(--muted); margin: 18px 0 6px; }
   .toast {
     position: fixed; left: 50%; bottom: calc(84px + env(safe-area-inset-bottom)); transform: translateX(-50%);
@@ -288,7 +293,6 @@
   <div id="updateBanner"></div>
   <!-- MERCADO -->
   <section class="view active" id="view-mercado">
-    <div id="alertBanner"></div>
     <div id="tokenNotice"></div>
 
     <h2>Índices e câmbio</h2>
@@ -374,17 +378,32 @@
     <h2>Histórico</h2>
     <div class="card"><div id="history"></div></div>
 
-    <h2>Imposto de renda</h2>
+    <p class="foot">Sua carteira fica guardada só neste aparelho. Ela nunca é enviada ao GitHub.</p>
+  </section>
+
+  <!-- RESULTADO -->
+  <section class="view" id="view-resultado">
+    <h2>Performance da carteira (em aberto)</h2>
+    <div class="card" id="openTotal"></div>
+    <div class="card"><div id="openList"></div></div>
+
+    <h2>Resultado do mês para o IR</h2>
     <div class="card">
-      <label class="field"><span>Ano da declaração (situação em 31/12)</span><select id="irYear"></select></label>
+      <label class="field"><span>Ano (situação em 31/12 para a declaração)</span><select id="irYear"></select></label>
       <div id="irWarn"></div>
-      <div class="sub-title" id="irPosTitle"></div>
+      <div class="cal" id="irCal" role="group" aria-label="Meses do ano"></div>
+      <div id="irMonth"></div>
+      <div id="irYearTotal"></div>
+    </div>
+
+    <h2>Declaração anual</h2>
+    <div class="card">
+      <div class="sub-title" id="irPosTitle" style="border-top:0"></div>
       <div id="irPos"></div>
-      <div class="sub-title" id="irSalesTitle"></div>
-      <div id="irSales"></div>
       <div class="btn-row">
         <button class="btn secondary" id="csvPosBtn">Exportar posição (CSV)</button>
         <button class="btn secondary" id="csvSalesBtn">Exportar vendas (CSV)</button>
+        <button class="btn secondary" id="csvMonthsBtn">Exportar resultado mês a mês (CSV)</button>
       </div>
       <div class="sub-title">Extrato de um período</div>
       <div class="ranges" id="stQuick" style="padding-top:8px">
@@ -397,31 +416,9 @@
         <label class="grow muted">Até<input id="stTo" type="date" style="width:100%" aria-label="Fim do período"></label>
         <div class="form-actions"><button class="btn secondary" type="submit">Exportar extrato (CSV)</button></div>
       </form>
-      <div class="pad muted">Os números são uma ajuda para preencher a declaração, calculados com o que você lançou aqui. Confira com as notas e o informe da sua corretora.</div>
+      <div class="pad muted">Os números são uma ajuda para preencher a declaração e o DARF, calculados com o que você lançou na Carteira. Confira com as notas e o informe da sua corretora.</div>
     </div>
-    <p class="foot">Sua carteira fica guardada só neste aparelho. Ela nunca é enviada ao GitHub.</p>
-  </section>
-
-  <!-- ALERTAS -->
-  <section class="view" id="view-alertas">
-    <h2>Meus alertas</h2>
-    <div class="card">
-      <div id="alerts"></div>
-      <form class="inline" id="addAlertForm" autocomplete="off">
-        <input class="grow" id="alTicker" placeholder="Código" aria-label="Código da ação" maxlength="12">
-        <select id="alOp" aria-label="Condição">
-          <option value="acima">sobe acima de</option>
-          <option value="abaixo">cai abaixo de</option>
-        </select>
-        <input class="grow" id="alValue" placeholder="Valor (R$)" inputmode="decimal" aria-label="Valor do alerta">
-        <button class="btn" type="submit">Criar alerta</button>
-      </form>
-    </div>
-    <div class="notice">Os alertas são conferidos a cada atualização, <b>com o app aberto</b>. Com ele fechado, não há aviso.</div>
-    <div class="card"><div class="btn-row" style="border-top:0">
-      <button class="btn secondary" id="notifBtn">Permitir notificações</button>
-      <span class="muted" id="notifStatus"></span>
-    </div></div>
+    <p class="foot">Calculado só neste aparelho, a partir do histórico da Carteira.</p>
   </section>
 
   <!-- AJUSTES -->
@@ -465,7 +462,7 @@
 
     <h2>Backup dos seus dados</h2>
     <div class="card">
-      <div class="pad muted">Exporte um arquivo com sua lista, carteira e alertas para guardar no Drive ou levar para outro aparelho. O token não entra no arquivo.</div>
+      <div class="pad muted">Exporte um arquivo com sua lista e sua carteira para guardar no Drive ou levar para outro aparelho. O token não entra no arquivo.</div>
       <div class="btn-row">
         <button class="btn secondary" id="exportBtn">Exportar backup</button>
         <button class="btn secondary" id="importBtn">Importar backup</button>
@@ -490,7 +487,7 @@
 <nav class="tabs" id="tabs">
   <button data-view="mercado" class="active"><span class="ic">📈</span>Mercado</button>
   <button data-view="carteira"><span class="ic">💼</span>Carteira</button>
-  <button data-view="alertas"><span class="ic">🔔</span>Alertas</button>
+  <button data-view="resultado"><span class="ic">📊</span>Resultado</button>
   <button data-view="ajustes"><span class="ic">⚙️</span>Ajustes</button>
 </nav>
 
@@ -500,7 +497,7 @@
 <div class="sync-overlay" id="syncOverlay" hidden>
   <div class="sync-box" role="dialog" aria-modal="true" aria-labelledby="syncTitle">
     <h3 id="syncTitle"></h3>
-    <div class="muted">Sua lista do Mercado vai ficar igual à do link, na mesma ordem. Carteira, alertas e token não mudam.</div>
+    <div class="muted">Sua lista do Mercado vai ficar igual à do link, na mesma ordem. Carteira e token não mudam.</div>
     <div id="syncBody"></div>
     <div class="btn-row">
       <button class="btn secondary" id="syncCancel">Cancelar</button>
@@ -520,7 +517,7 @@
 
 // Versão do app. Mude a cada nova versão, junto com a ESPECIFICACAO.md:
 // é com este número que o app instalado descobre que há versão nova.
-const APP_VERSION = '1.11.1';
+const APP_VERSION = '1.12.0';
 
 const API = 'https://brapi.dev/api';
 // Dólar: AwesomeAPI, gratuita e sem token. O token da brapi nunca vai para lá.
@@ -563,7 +560,7 @@ function defaultState() {
     watchlist: TEST_TICKERS.slice(),
     trades: [],      // operações: { id, ticker, type: 'C'|'V', date: 'AAAA-MM-DD', qty, price, costs, initial?, dateUnconfirmed? }
     portfolio: [],   // { id, ticker, qty, avg } — calculado a partir de trades (rebuildPortfolio), nunca digitado
-    alerts: [],      // { id, ticker, op: 'acima'|'abaixo', value, active, triggeredAt }
+    alerts: [],      // alertas das versões até a 1.11 (aba removida na 1.12): guardados sem uso, para não perder dados
     settings: { token: '', refreshMin: 15, theme: 'auto', chartType: 'linha', portfolioView: 'compra' } // theme: 'auto' | 'light' | 'dark'; chartType: 'linha' | 'velas'; portfolioView: 'compra' | 'mes'
   };
 }
@@ -710,7 +707,7 @@ let refreshTimer = null;
 // win: trecho visível com zoom ({ s, e }) ou null para o período inteiro. Só em memória, nunca salvo.
 // plot: posição da área do gráfico no último desenho (usada para converter o toque em dia/vela).
 // extra: Ibovespa ou dólar (item de EXTRAS) quando o detalhe não é de uma ação; null para ações.
-// from: aba de onde o gráfico foi aberto ('mercado' ou 'carteira'), para o Voltar e a aba acesa.
+// from: aba de onde o gráfico foi aberto ('mercado', 'carteira' ou 'resultado'), para o Voltar e a aba acesa.
 // range 'compra': "Desde a compra", só para ações da carteira (ver rangeSinceBuy).
 let detail = { ticker: null, extra: null, range: '1mo', hist: null, sel: null, win: null, plot: null, from: 'mercado' };
 
@@ -753,7 +750,6 @@ function needsToken(ticker) { return !TEST_TICKERS.includes(ticker); }
 function allTickers() {
   const set = new Set(state.watchlist);
   state.portfolio.forEach((p) => set.add(p.ticker));
-  state.alerts.forEach((a) => set.add(a.ticker));
   return Array.from(set);
 }
 
@@ -976,7 +972,6 @@ async function refreshAll() {
   loading = false;
   btn.disabled = false;
   btn.textContent = '↻ Atualizar';
-  checkAlerts();
   renderAll();
   if (state.settings.portfolioView === 'mes') loadMonthBases(true);
   if (refreshPending) { refreshPending = false; refreshAll(); }
@@ -986,31 +981,6 @@ function scheduleRefresh() {
   clearInterval(refreshTimer);
   const m = Number(state.settings.refreshMin) || 0;
   if (m > 0) refreshTimer = setInterval(() => { if (!document.hidden) refreshAll(); }, m * 60000);
-}
-
-/* ---------- Alertas ---------- */
-function checkAlerts() {
-  const hits = [];
-  state.alerts.forEach((a) => {
-    const q = quotes[a.ticker];
-    if (!a.active || !q || q.error || typeof q.price !== 'number') return;
-    const hit = a.op === 'acima' ? q.price >= a.value : q.price <= a.value;
-    if (hit) {
-      a.active = false;
-      a.triggeredAt = new Date().toISOString();
-      hits.push({ a, price: q.price });
-    }
-  });
-  if (!hits.length) return;
-  saveState();
-  hits.forEach(({ a, price }) => {
-    const msg = a.ticker + ' ' + (a.op === 'acima' ? 'subiu acima de ' : 'caiu abaixo de ') + brl.format(a.value) + ' (agora ' + brl.format(price) + ')';
-    if ('Notification' in window && Notification.permission === 'granted') {
-      try { new Notification('Alerta de preço', { body: msg, icon: 'icons/icon-192.png' }); } catch (e) { /* alguns celulares não permitem */ }
-    }
-  });
-  if (navigator.vibrate) navigator.vibrate([200, 100, 200]);
-  toast(hits.length === 1 ? 'Um alerta foi disparado' : hits.length + ' alertas foram disparados');
 }
 
 /* ---------- Renderização ---------- */
@@ -1039,13 +1009,6 @@ function renderNotices() {
   }
   $('tokenNotice').innerHTML = html;
 
-  const fired = state.alerts.filter((a) => a.triggeredAt && !a.seen);
-  $('alertBanner').innerHTML = fired.length
-    ? '<div class="alert-banner">🔔 ' + fired.map((a) => esc(a.ticker) + ' ' + (a.op === 'acima' ? '≥ ' : '≤ ') + brl.format(a.value)).join(' · ') +
-      ' <button class="btn small secondary" id="seenBtn">Ok</button></div>'
-    : '';
-  const seen = $('seenBtn');
-  if (seen) seen.onclick = () => { state.alerts.forEach((a) => { if (a.triggeredAt) a.seen = true; }); saveState(); renderNotices(); };
 }
 
 function renderIndices() {
@@ -1275,31 +1238,6 @@ function renderPortfolioMonth() {
   if (needFetch) setTimeout(() => loadMonthBases(false), 0);
 }
 
-function renderAlerts() {
-  const el = $('alerts');
-  if (!state.alerts.length) {
-    el.innerHTML = '<div class="empty">Nenhum alerta. Crie um abaixo, por exemplo: PETR4 sobe acima de R$ 40,00.</div>';
-  } else {
-    el.innerHTML = state.alerts.map((a) => {
-      const q = quotes[a.ticker];
-      const tag = a.triggeredAt
-        ? '<span class="tag hit">Disparado</span>'
-        : (a.active ? '<span class="tag">Ativo</span>' : '<span class="tag off">Pausado</span>');
-      const now = q && typeof q.price === 'number' ? 'agora ' + brl.format(q.price) : '';
-      return '<div class="row"><div><div class="sym">' + esc(a.ticker) + ' ' + tag + '</div>' +
-        '<div class="name wrap">' + (a.op === 'acima' ? 'sobe acima de ' : 'cai abaixo de ') + brl.format(a.value) + (now ? '<br>' + now : '') + '</div></div>' +
-        '<div style="display:flex;align-items:center;gap:4px">' +
-        (a.triggeredAt ? '<button class="btn small secondary" data-rearm="' + esc(a.id) + '">Reativar</button>' : '') +
-        '<button class="x" data-remove-alert="' + esc(a.id) + '" aria-label="Remover alerta">×</button></div></div>';
-    }).join('');
-  }
-  const st = $('notifStatus');
-  if (!('Notification' in window)) st.textContent = 'Este navegador não oferece notificações.';
-  else if (Notification.permission === 'granted') st.textContent = 'Notificações permitidas.';
-  else if (Notification.permission === 'denied') st.textContent = 'Notificações bloqueadas nas configurações do navegador.';
-  else st.textContent = '';
-}
-
 const MONTHS = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
 const HISTORY_PAGE = 30;
 let historyAll = false;          // mostrar o histórico inteiro (só em memória)
@@ -1355,7 +1293,7 @@ function renderIrpf() {
 
   const pending = state.trades.filter((t) => t.dateUnconfirmed).length;
   $('irWarn').innerHTML = pending ? '<div class="pad" style="padding-top:0"><div class="notice" style="margin:0">' + pending +
-    (pending === 1 ? ' compra inicial está' : ' compras iniciais estão') + ' com <b>data a confirmar</b>. Corrija a data no Histórico (✎) para a posição de anos anteriores ficar certa.</div></div>' : '';
+    (pending === 1 ? ' compra inicial está' : ' compras iniciais estão') + ' com <b>data a confirmar</b>. Corrija a data no Histórico da Carteira (✎) para a posição de anos anteriores e o resultado de cada mês ficarem certos.</div></div>' : '';
 
   $('irPosTitle').textContent = 'Posição em 31/12/' + (y - 1) + ' e 31/12/' + y + ' (pelo custo)';
   const rows = irPositions(y);
@@ -1370,28 +1308,244 @@ function renderIrpf() {
     '</div><div><b>' + y + ': ' + brl.format(tCur) + '</b></div></div></div>'
     : '<div class="empty">Nenhuma ação na carteira em 31/12/' + (y - 1) + ' ou 31/12/' + y + '.</div>';
 
-  $('irSalesTitle').textContent = 'Vendas de ' + y + ', mês a mês';
-  const byMonth = {};
-  yearSales(y).forEach((s) => {
-    const m = Number(s.trade.date.slice(5, 7));
-    const b = byMonth[m] || (byMonth[m] = { sold: 0, result: 0, n: 0, tickers: new Set(), dayTrade: false });
-    b.sold += s.gross; b.result += s.result; b.n++; b.tickers.add(s.trade.ticker); if (s.dayTrade) b.dayTrade = true;
+  renderIrCalendar(y);
+}
+
+/* ---------- Resultado: em aberto e mês a mês para o IR ---------- */
+// Regras de ações em operações comuns (swing trade) usadas nas contas. Ficam juntas aqui
+// para serem ajustadas se a lei mudar.
+const IR_RULES = {
+  exemptSales: 20000, // vendas no mês até este valor: o lucro do mês é isento
+  rate: 0.15,         // imposto sobre o lucro tributável
+  irrfRate: 0.00005,  // 0,005% que a corretora retém sobre o valor vendido ("dedo-duro")
+  irrfMin: 1,         // retenção de até R$ 1 não é feita
+  darfMin: 10,        // DARF abaixo de R$ 10 não é pago: soma com o do mês seguinte
+  darfCode: '6015'
+};
+const MONTHS_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+let irMonthSel = null; // 'AAAA-MM' tocado no calendário (só em memória)
+
+function renderResult() {
+  renderOpen();
+}
+
+// Performance das posições abertas: o que daria vender hoje, comparado ao preço médio.
+function renderOpen() {
+  let invested = 0, current = 0, priced = 0;
+  const rows = state.portfolio.map((p) => {
+    const q = quotes[p.ticker];
+    const cost = p.qty * p.avg;
+    invested += cost;
+    let right;
+    if (q && typeof q.price === 'number') {
+      const val = p.qty * q.price;
+      current += val; priced += cost;
+      const pl = val - cost;
+      right = '<div class="right"><div class="price">' + brl.format(val) + '</div>' + plHtml(pl, cost ? (pl / cost) * 100 : 0) + '</div>';
+    } else {
+      right = '<div class="right"><div class="err">' + esc((q && q.error) || 'Sem cotação') + '</div></div>';
+    }
+    return '<div class="row click" data-open-res="' + esc(p.ticker) + '"><div><div class="sym">' + esc(p.ticker) + '</div>' +
+      '<div class="name">Custo ' + brl.format(cost) + '</div></div>' + right + '</div>';
   });
-  const months = Object.keys(byMonth).map(Number).sort((a, b) => a - b);
-  let yearResult = 0;
-  $('irSales').innerHTML = months.length ? months.map((m) => {
-    const b = byMonth[m];
-    yearResult += b.result;
-    return '<div class="row"><div><div class="sym">' + MONTHS[m - 1] + '</div>' +
-      '<div class="name wrap">' + b.n + (b.n === 1 ? ' venda: ' : ' vendas: ') + esc(Array.from(b.tickers).join(', ')) + '</div>' +
-      (b.sold <= 20000 ? '<span class="tag">vendas até R$ 20 mil</span> ' : '') +
-      (b.dayTrade ? '<span class="tag hit">possível day trade</span>' : '') + '</div>' +
-      '<div class="lines"><div class="muted">Vendido: ' + brl.format(b.sold) + '</div><div class="' + cls(b.result) + '"><b>' +
-      (b.result >= 0 ? '+' : '') + brl.format(b.result) + '</b></div></div></div>';
-  }).join('') + '<div class="row"><div class="sym">Resultado do ano</div><div class="lines"><div class="' + cls(yearResult) + '"><b>' +
-    (yearResult >= 0 ? '+' : '') + brl.format(yearResult) + '</b></div></div></div>' +
-    '<div class="pad muted">Em ações, nas operações comuns, a Receita isenta o lucro do mês em que o total vendido fica até R$ 20.000. Day trade, fundos imobiliários e ETFs seguem outras regras, que o app não calcula.</div>'
-    : '<div class="empty">Nenhuma venda lançada em ' + y + '.</div>';
+  $('openList').innerHTML = rows.length ? rows.join('')
+    : '<div class="empty">Nenhuma posição aberta. As compras lançadas na Carteira aparecem aqui.</div>';
+  const pl = current - priced;
+  const pct = priced ? (pl / priced) * 100 : 0;
+  $('openTotal').innerHTML =
+    '<div class="total">' +
+    '<div><span>Custo das posições</span><b>' + brl.format(invested) + '</b></div>' +
+    '<div><span>Valor atual</span><b>' + (priced ? brl.format(current) : '–') + '</b></div>' +
+    '<div><span>Resultado em aberto</span><b class="' + cls(pl) + '">' + (priced ? (pl >= 0 ? '+' : '') + brl.format(pl) : '–') + '</b></div>' +
+    '<div><span>Resultado em aberto %</span><b class="' + cls(pl) + '">' + (priced ? signPct(pct) : '–') + '</b></div>' +
+    '</div>' +
+    '<div class="pad muted" style="padding-top:0">É o que você ganharia ou perderia vendendo hoje, comparado ao preço médio. ' +
+    'Só entra no resultado do mês (e no IR) quando você vende.' +
+    (priced && priced < invested ? ' Algumas posições estão sem cotação e ficaram fora do valor atual.' : '') + '</div>';
+}
+
+// Feriados nacionais (bancos fechados), para achar o último dia útil do mês.
+function easterDate(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100, d = Math.floor(b / 4), e = b % 4;
+  const f = Math.floor((b + 8) / 25), g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7, m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const mo = Math.floor((h + l - 7 * m + 114) / 31), da = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(y, mo - 1, da);
+}
+function ymdOf(dt) {
+  return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+}
+function holidays(y) {
+  const set = new Set(['01-01', '04-21', '05-01', '09-07', '10-12', '11-02', '11-15', '11-20', '12-25'].map((d) => y + '-' + d));
+  const e = easterDate(y);
+  [-48, -47, -2, 60].forEach((n) => set.add(ymdOf(new Date(e.getFullYear(), e.getMonth(), e.getDate() + n)))); // carnaval, sexta-feira santa, Corpus Christi
+  return set;
+}
+// Último dia útil do mês 'AAAA-MM'.
+function lastBusinessDay(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  const hol = holidays(y);
+  const dt = new Date(y, m, 0);
+  while (dt.getDay() === 0 || dt.getDay() === 6 || hol.has(ymdOf(dt))) dt.setDate(dt.getDate() - 1);
+  return ymdOf(dt);
+}
+function nextMonthOf(ym) {
+  const [y, m] = ym.split('-').map(Number);
+  return m === 12 ? (y + 1) + '-01' : y + '-' + String(m + 1).padStart(2, '0');
+}
+
+// Apuração mês a mês de todo o histórico, na ordem: o prejuízo, a retenção da corretora e o
+// DARF abaixo de R$ 10 passam de um mês para o outro, também de um ano para o seguinte.
+// Vendas com possível day trade ficam fora (regras próprias, que o app não calcula).
+function irLedger() {
+  const book = computeBook(state.trades);
+  const months = {};
+  const get = (k) => months[k] || (months[k] = { month: k, sales: [], sold: 0, result: 0, bought: 0, dtSold: 0, dtResult: 0, dtCount: 0 });
+  book.sales.forEach((sl) => {
+    const m = get(sl.trade.date.slice(0, 7));
+    m.sales.push(sl);
+    if (sl.dayTrade) { m.dtSold += sl.gross; m.dtResult += sl.result; m.dtCount++; }
+    else { m.sold += sl.gross; m.result += sl.result; }
+  });
+  state.trades.forEach((t) => { if (t.type === 'C') get(t.date.slice(0, 7)).bought += t.qty * t.price + (t.costs || 0); });
+  let loss = 0, irrfCarry = 0, darfCarry = 0;
+  Object.keys(months).sort().forEach((k) => {
+    const m = months[k];
+    m.lossBefore = loss;
+    m.hasSales = m.sold > 0;
+    m.exempt = m.hasSales && m.sold <= IR_RULES.exemptSales;
+    m.compensated = 0; m.base = 0;
+    if (m.hasSales && m.result < 0) loss += -m.result;
+    else if (m.hasSales && !m.exempt && m.result > 0) {
+      m.compensated = Math.min(loss, m.result);
+      loss -= m.compensated;
+      m.base = m.result - m.compensated;
+    }
+    m.lossAfter = loss;
+    m.tax = m.base * IR_RULES.rate;
+    const irrf = m.sold * IR_RULES.irrfRate;
+    m.irrf = irrf > IR_RULES.irrfMin ? irrf : 0;
+    const irrfAvail = m.irrf + irrfCarry;
+    m.irrfUsed = Math.min(irrfAvail, m.tax);
+    irrfCarry = irrfAvail - m.irrfUsed;
+    m.irrfAfter = irrfCarry;
+    m.carryIn = darfCarry;
+    const due = m.tax - m.irrfUsed + darfCarry;
+    if (due >= IR_RULES.darfMin) { m.darf = due; darfCarry = 0; } else { m.darf = 0; darfCarry = due; }
+    m.carryOut = darfCarry;
+    m.dueDate = m.darf ? lastBusinessDay(nextMonthOf(k)) : '';
+  });
+  return months;
+}
+
+function brlShort(v) {
+  const a = Math.abs(v), sign = v < 0 ? '−' : '';
+  if (a >= 1e6) return sign + 'R$ ' + pctFmt.format(a / 1e6).replace(/,?0+$/, '') + ' mi';
+  if (a >= 1e4) return sign + 'R$ ' + num.format(Math.round(a / 100) / 10) + ' mil';
+  return sign + 'R$ ' + num.format(Math.round(a));
+}
+
+// Calendário do ano (12 meses) + o mês tocado em detalhe + o total do ano.
+function renderIrCalendar(y) {
+  const led = irLedger();
+  const nowYM = todayYMD().slice(0, 7);
+  const keys = MONTHS.map((_, i) => y + '-' + String(i + 1).padStart(2, '0'));
+  if (!irMonthSel || irMonthSel.slice(0, 4) !== String(y)) {
+    const withSales = keys.filter((k) => led[k] && (led[k].hasSales || led[k].dtCount) && k <= nowYM);
+    irMonthSel = String(y) === nowYM.slice(0, 4) ? nowYM : (withSales.length ? withSales[withSales.length - 1] : keys[11]);
+  }
+  let ySold = 0, yResult = 0, yDarf = 0;
+  $('irCal').innerHTML = keys.map((k, i) => {
+    const m = led[k];
+    const future = k > nowYM;
+    let body;
+    if (m && (m.hasSales || m.dtCount)) {
+      ySold += m.sold; yResult += m.result; yDarf += m.darf;
+      const st = m.darf ? '<span class="tag warn">DARF ' + brlShort(m.darf) + '</span>'
+        : m.exempt && m.result > 0 ? '<span class="tag">Isento</span>'
+        : m.hasSales && m.result < 0 ? '<span class="tag hit">Prejuízo</span>'
+        : m.hasSales && m.base > 0 ? '<span class="tag off">DARF &lt; R$ 10</span>'
+        : m.hasSales ? '<span class="tag off">Sem DARF</span>' : '<span class="tag hit">Day trade</span>';
+      const sold = m.hasSales ? m.sold : m.dtSold, res = m.hasSales ? m.result : m.dtResult;
+      body = '<div class="c-v">' + brlShort(sold) + '</div><div class="c-r ' + cls(res) + '">' + (res > 0 ? '+' : '') + brlShort(res) + '</div>' + st;
+    } else {
+      body = '<div class="c-v muted">' + (future ? '' : 'Sem vendas') + '</div>';
+    }
+    return '<button type="button" class="cal-m' + (k === irMonthSel ? ' sel' : '') + (future ? ' future' : '') + '" data-month="' + k + '"' +
+      ' aria-pressed="' + (k === irMonthSel) + '"><div class="c-n">' + MONTHS_SHORT[i] + (k === nowYM ? ' •' : '') + '</div>' + body + '</button>';
+  }).join('');
+  renderIrMonth(led[irMonthSel], irMonthSel);
+  $('irYearTotal').innerHTML = '<div class="sub-title">Total de ' + y + '</div><div class="total">' +
+    '<div><span>Vendido no ano</span><b>' + brl.format(ySold) + '</b></div>' +
+    '<div><span>Resultado realizado</span><b class="' + cls(yResult) + '">' + (yResult > 0 ? '+' : '') + brl.format(yResult) + '</b></div>' +
+    '<div><span>DARF do ano</span><b>' + brl.format(yDarf) + '</b></div>' +
+    '<div><span>Prejuízo a compensar</span><b>' + brl.format(lossAtEndOf(led, y)) + '</b></div>' +
+    '</div>';
+}
+
+function lossAtEndOf(led, y) {
+  const ks = Object.keys(led).filter((k) => k <= y + '-12').sort();
+  return ks.length ? led[ks[ks.length - 1]].lossAfter : 0;
+}
+
+function irLine(label, value, extra) {
+  return '<div class="row"><div class="name wrap">' + label + '</div><div class="lines"><div' + (extra ? ' class="' + extra + '"' : '') + '>' + value + '</div></div></div>';
+}
+
+function renderIrMonth(m, k) {
+  const [y, mm] = k.split('-').map(Number);
+  const nowYM = todayYMD().slice(0, 7);
+  const title = MONTHS[mm - 1] + ' de ' + y + (k === nowYM ? ' <span class="tag off">mês em andamento</span>' : '');
+  if (!m || (!m.hasSales && !m.dtCount)) {
+    $('irMonth').innerHTML = '<div class="sub-title">' + title + '</div>' +
+      (m && m.bought ? irLine('Comprado no mês', brl.format(m.bought)) : '') +
+      '<div class="empty">' + (k > nowYM ? 'Mês ainda não chegou.' : 'Nenhuma venda neste mês: não há resultado nem DARF.') + '</div>';
+    return;
+  }
+  let situ;
+  if (!m.hasSales) situ = 'Só vendas com possível day trade, que o app não calcula.';
+  else if (m.darf) situ = 'Tributável: vendas acima de ' + brl.format(IR_RULES.exemptSales) + ' com lucro.';
+  else if (m.result < 0) situ = 'Prejuízo: fica guardado para descontar de lucros dos próximos meses.';
+  else if (m.exempt) situ = 'Isento: o total vendido no mês ficou até ' + brl.format(IR_RULES.exemptSales) + '.';
+  else if (m.base > 0) situ = 'Imposto do mês abaixo de ' + brl.format(IR_RULES.darfMin) + ': soma com o do próximo mês.';
+  else if (m.result > 0) situ = 'Lucro todo coberto pelo prejuízo de meses anteriores.';
+  else situ = 'Sem lucro nem prejuízo.';
+  const sign = (v) => (v > 0 ? '+' : '') + brl.format(v);
+  const sales = m.sales.map((sl) => '<div class="row"><div><div class="sym">' + esc(sl.trade.ticker) + '</div>' +
+    '<div class="name wrap">' + fmtDate(sl.trade.date) + ' · ' + num.format(sl.trade.qty) + ' × ' + brl.format(sl.trade.price) +
+    ' · PM ' + brl.format(sl.avg) + '</div>' + (sl.dayTrade ? '<span class="tag hit">possível day trade</span>' : '') + '</div>' +
+    '<div class="lines"><div class="muted">' + brl.format(sl.gross) + '</div><div class="' + cls(sl.result) + '"><b>' + sign(sl.result) + '</b></div></div></div>').join('');
+  let darfLine;
+  if (m.darf) darfLine = irLine('<b>DARF a pagar</b> (código ' + IR_RULES.darfCode + '), vence em ' + fmtDate(m.dueDate), '<b>' + brl.format(m.darf) + '</b>', 'warn-ink');
+  else if (m.carryOut > 0) darfLine = irLine('Imposto abaixo de ' + brl.format(IR_RULES.darfMin) + ', passa para o próximo mês', brl.format(m.carryOut));
+  else darfLine = irLine('<b>DARF a pagar</b>', '<b>' + brl.format(0) + '</b>');
+  $('irMonth').innerHTML = '<div class="sub-title">' + title + '</div>' +
+    '<div class="total">' +
+    '<div><span>Total vendido</span><b>' + brl.format(m.sold) + '</b></div>' +
+    '<div><span>Resultado realizado</span><b class="' + cls(m.result) + '">' + sign(m.result) + '</b></div>' +
+    '<div><span>DARF</span><b>' + (m.darf ? brl.format(m.darf) : '–') + '</b></div>' +
+    '<div><span>Vencimento</span><b>' + (m.darf ? fmtDate(m.dueDate) : '–') + '</b></div>' +
+    '</div>' +
+    '<div class="pad" style="padding-top:0">' + esc(situ) + '</div>' +
+    '<div class="sub-title">Vendas do mês</div>' + sales +
+    '<div class="sub-title">Conta do imposto (swing trade)</div>' +
+    (m.bought ? irLine('Comprado no mês', brl.format(m.bought)) : '') +
+    irLine('Resultado das vendas (comparado ao preço médio)', sign(m.result), cls(m.result)) +
+    irLine('Prejuízo de meses anteriores', brl.format(m.lossBefore)) +
+    (m.compensated ? irLine('Prejuízo descontado neste mês', '− ' + brl.format(m.compensated)) : '') +
+    irLine('Lucro tributável', brl.format(m.base)) +
+    irLine('Imposto (' + Math.round(IR_RULES.rate * 100) + '%)', brl.format(m.tax)) +
+    (m.irrfUsed ? irLine('Retido pela corretora (0,005%, estimado)', '− ' + brl.format(m.irrfUsed)) : '') +
+    (m.carryIn ? irLine('Imposto abaixo de ' + brl.format(IR_RULES.darfMin) + ' de meses anteriores', '+ ' + brl.format(m.carryIn)) : '') +
+    darfLine +
+    irLine('Prejuízo a compensar depois deste mês', brl.format(m.lossAfter)) +
+    (m.dtCount ? '<div class="pad" style="padding-top:8px"><div class="notice" style="margin:0">' + m.dtCount +
+      (m.dtCount === 1 ? ' venda com possível day trade ficou' : ' vendas com possível day trade ficaram') +
+      ' fora desta conta (compra e venda da mesma ação no mesmo dia: ' + brl.format(m.dtSold) + ' vendidos, resultado ' + sign(m.dtResult) +
+      '). Day trade tem regras próprias, que o app não calcula.</div></div>' : '') +
+    '<div class="pad muted">Estimativa com as regras de ações em operações comuns: isenção com vendas até ' + brl.format(IR_RULES.exemptSales) +
+    ' no mês, ' + Math.round(IR_RULES.rate * 100) + '% sobre o lucro, prejuízo descontado dos lucros seguintes. ' +
+    'O app trata tudo como ações; fundos imobiliários e ETFs têm outras regras. Confira com a corretora antes de pagar.</div>';
 }
 
 function renderSettings() {
@@ -1409,7 +1563,7 @@ function renderAll() {
   renderPortfolio();
   renderHistory();
   renderIrpf();
-  renderAlerts();
+  renderResult();
   if (detail.ticker) { renderDetailHead(); renderMyPos(); }
 }
 
@@ -1466,11 +1620,11 @@ function renderExtraHead(x) {
 }
 
 // extra: item de EXTRAS para Ibovespa ou dólar; omitido para ações.
-// from: aba de origem ('mercado' ou 'carteira').
+// from: aba de origem ('mercado', 'carteira' ou 'resultado').
 async function openDetail(t, extra, from) {
   detail.extra = extra || null;
   detail.ticker = extra ? extra.symbol : t;
-  detail.from = from === 'carteira' ? 'carteira' : 'mercado';
+  detail.from = from === 'carteira' || from === 'resultado' ? from : 'mercado';
   if (detail.range === 'compra' && !sinceBuyInfo(detail.ticker)) detail.range = '1mo';
   showView('detalhe');
   renderDetailHead();
@@ -2091,7 +2245,7 @@ $('addWatchForm').addEventListener('submit', (e) => {
   saveState(); renderAll();
   if (needsToken(t) && !state.settings.token) toast(t + ' adicionada; ela precisa do token para ter cotação');
   if (needsToken(t) && !state.settings.token) { quotes[t] = { error: 'Requer token da brapi' }; renderAll(); return; }
-  fetchQuote(t).then((q) => { quotes[t] = q; }).catch((err) => { quotes[t] = { error: err.message }; }).then(() => { checkAlerts(); renderAll(); });
+  fetchQuote(t).then((q) => { quotes[t] = q; }).catch((err) => { quotes[t] = { error: err.message }; }).then(renderAll);
 });
 
 let editingTradeId = null; // operação aberta para correção no formulário (só em memória)
@@ -2187,6 +2341,35 @@ $('history').addEventListener('click', (e) => {
   rebuildPortfolio(); saveState(); renderAll();
 });
 
+$('irCal').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-month]');
+  if (!b) return;
+  irMonthSel = b.dataset.month;
+  renderIrCalendar(irYear);
+});
+$('openList').addEventListener('click', (e) => {
+  const row = e.target.closest('[data-open-res]');
+  if (row) openDetail(row.dataset.openRes, null, 'resultado');
+});
+$('csvMonthsBtn').addEventListener('click', () => {
+  const y = irYear;
+  const led = irLedger();
+  const rows = [['Mês', 'Total vendido (R$)', 'Resultado realizado (R$)', 'Situação', 'Prejuízo de meses anteriores (R$)',
+    'Prejuízo descontado (R$)', 'Lucro tributável (R$)', 'Imposto 15% (R$)', 'Retido pela corretora, estimado (R$)',
+    'DARF a pagar (R$)', 'Vencimento do DARF', 'Prejuízo a compensar depois (R$)', 'Vendido em possível day trade (R$)', 'Comprado no mês (R$)']];
+  MONTHS.forEach((name, i) => {
+    const k = y + '-' + String(i + 1).padStart(2, '0');
+    const m = led[k];
+    if (!m) return;
+    const situ = !m.hasSales ? (m.dtCount ? 'só day trade' : 'sem vendas') : m.darf ? 'tributável' : m.result < 0 ? 'prejuízo'
+      : m.exempt ? 'isento' : m.base > 0 ? 'imposto abaixo de R$ 10' : 'sem imposto';
+    rows.push([name + '/' + y, csvNum(m.sold, 2), csvNum(m.result, 2), situ, csvNum(m.lossBefore, 2), csvNum(m.compensated, 2),
+      csvNum(m.base, 2), csvNum(m.tax, 2), csvNum(m.irrfUsed, 2), csvNum(m.darf, 2), m.darf ? fmtDate(m.dueDate) : '',
+      csvNum(m.lossAfter, 2), csvNum(m.dtSold, 2), csvNum(m.bought, 2)]);
+  });
+  downloadCsv('monitor-acoes-resultado-mensal-' + y + '.csv', rows);
+  toast('CSV do resultado mês a mês exportado');
+});
 $('irYear').addEventListener('change', () => { irYear = Number($('irYear').value); renderIrpf(); setStatementPeriod('year'); });
 
 function csvNum(v, dec) { return v.toFixed(dec).replace('.', ','); }
@@ -2273,36 +2456,6 @@ $('csvSalesBtn').addEventListener('click', () => {
   toast('CSV das vendas exportado');
 });
 
-$('addAlertForm').addEventListener('submit', (e) => {
-  e.preventDefault();
-  const t = cleanTicker($('alTicker').value);
-  const v = parseNum($('alValue').value);
-  if (!t) { toast('Digite um código válido'); return; }
-  if (!(v > 0)) { toast('Digite um valor maior que zero'); return; }
-  state.alerts.push({ id: uid(), ticker: t, op: $('alOp').value, value: v, active: true, triggeredAt: null });
-  $('alTicker').value = ''; $('alValue').value = '';
-  saveState(); renderAll();
-  toast('Alerta criado');
-  if (!quotes[t]) fetchQuote(t).then((q) => { quotes[t] = q; }).catch((err) => { quotes[t] = { error: err.message }; }).then(() => { checkAlerts(); renderAll(); });
-  else { checkAlerts(); renderAll(); }
-});
-
-$('alerts').addEventListener('click', (e) => {
-  const rm = e.target.closest('[data-remove-alert]');
-  if (rm) { state.alerts = state.alerts.filter((a) => a.id !== rm.dataset.removeAlert); saveState(); renderAll(); return; }
-  const re = e.target.closest('[data-rearm]');
-  if (re) {
-    const a = state.alerts.find((x) => x.id === re.dataset.rearm);
-    if (a) { a.active = true; a.triggeredAt = null; a.seen = false; saveState(); renderAll(); toast('Alerta reativado'); }
-  }
-});
-
-$('notifBtn').addEventListener('click', async () => {
-  if (!('Notification' in window)) { toast('Este navegador não oferece notificações'); return; }
-  try { await Notification.requestPermission(); } catch (e) { /* ignorado */ }
-  renderAlerts();
-});
-
 $('tokenInput').addEventListener('focus', () => {
   if ($('tokenInput').dataset.masked) { $('tokenInput').value = ''; $('tokenInput').dataset.masked = ''; }
 });
@@ -2362,7 +2515,7 @@ $('importFile').addEventListener('change', async () => {
     // Backup novo traz o histórico; backup antigo só tem as posições, que viram compras iniciais.
     const tr = Array.isArray(d.trades) ? d.trades.map(normTrade).filter(Boolean) : migratePortfolio(pf);
     if (tradesProblem(tr)) throw new Error('o histórico do arquivo tem vendas maiores que a quantidade comprada');
-    if (!confirm('Substituir a lista, a carteira (com o histórico) e os alertas deste aparelho pelos dados do backup?')) return;
+    if (!confirm('Substituir a lista e a carteira (com o histórico) deste aparelho pelos dados do backup?')) return;
     state.watchlist = wl; state.trades = tr; state.alerts = al;
     resetTradeForm(); rebuildPortfolio();
     if (d.settings && typeof d.settings.refreshMin === 'number') state.settings.refreshMin = d.settings.refreshMin;
@@ -2382,7 +2535,7 @@ $('importFile').addEventListener('change', async () => {
   }
 });
 $('resetBtn').addEventListener('click', () => {
-  if (!confirm('Apagar lista, carteira, alertas e token deste aparelho? Exporte um backup antes, se quiser guardar.')) return;
+  if (!confirm('Apagar lista, carteira e token deste aparelho? Exporte um backup antes, se quiser guardar.')) return;
   state = defaultState();
   try { localStorage.removeItem(MONTH_KEY); } catch (e) { /* nada a apagar */ }
   monthBase = { month: curMonth(), closes: {} };
@@ -2434,7 +2587,7 @@ $('checkUpdateBtn').addEventListener('click', () => checkForUpdate(true));
 /* ---------- Sincronizar a lista pelo link do Radar ---------- */
 // Formato do link: endereço do app + #radar=NOME&ativos=CODIGO1,CODIGO2,...
 // A lista viaja no próprio link (depois do #) e só é aplicada depois da confirmação.
-// Mexe só na lista do Mercado: carteira, alertas, token e ajustes nunca mudam.
+// Mexe só na lista do Mercado: carteira, token e ajustes nunca mudam.
 const SYNC_MAX = 40;          // máximo de códigos aceitos de um link
 const SYNC_NAME_MAX = 40;     // tamanho máximo do nome do radar mostrado
 let syncPending = null;       // { name, list, enter, leave, keep, ignored } enquanto a janela está aberta
@@ -2495,8 +2648,8 @@ function handleRadarLink() {
   const keep = r.list.filter((t) => cur.includes(t));
   syncPending = { list: r.list, enter, leave };
 
-  // Quem sai da lista mas continua na carteira ou nos alertas: só um lembrete.
-  const elsewhere = leave.filter((t) => state.portfolio.some((p) => p.ticker === t) || state.alerts.some((a) => a.ticker === t));
+  // Quem sai da lista mas continua na carteira: só um lembrete.
+  const elsewhere = leave.filter((t) => state.portfolio.some((p) => p.ticker === t));
   const IGN_SHOW = 20;
   const ign = r.ignored.length > IGN_SHOW ? r.ignored.slice(0, IGN_SHOW).concat('+' + (r.ignored.length - IGN_SHOW)) : r.ignored;
 
@@ -2505,7 +2658,7 @@ function handleRadarLink() {
     syncGroup('Entram', enter) +
     syncGroup('Saem', leave, 'out') +
     (elsewhere.length ? '<div class="note">' + esc(elsewhere.join(', ')) + (elsewhere.length === 1 ? ' sai' : ' saem') +
-      ' da lista, mas continua' + (elsewhere.length === 1 ? '' : 'm') + ' na carteira ou nos alertas.</div>' : '') +
+      ' da lista, mas continua' + (elsewhere.length === 1 ? '' : 'm') + ' na carteira.</div>' : '') +
     syncGroup('Continuam', keep) +
     (r.ignored.length ? syncGroup('Ignorados', ign, 'off') : '');
   $('syncOverlay').hidden = false;
