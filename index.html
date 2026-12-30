@@ -520,7 +520,7 @@
 
 // Versão do app. Mude a cada nova versão, junto com a ESPECIFICACAO.md:
 // é com este número que o app instalado descobre que há versão nova.
-const APP_VERSION = '1.11.0';
+const APP_VERSION = '1.11.1';
 
 const API = 'https://brapi.dev/api';
 // Dólar: AwesomeAPI, gratuita e sem token. O token da brapi nunca vai para lá.
@@ -1514,7 +1514,7 @@ function chartLevels() {
   const t = detail.ticker;
   const p = !detail.extra && t ? state.portfolio.find((x) => x.ticker === t) : null;
   if (!p || !(p.qty > 0) || !(p.avg > 0)) return [];
-  return [{ price: p.avg, label: 'Preço médio ' + brl.format(p.avg), color: 'var(--down)' }];
+  return [{ price: p.avg, label: 'PM ' + brl.format(p.avg), color: 'var(--down)' }];
 }
 
 // Quadro "Sua posição" abaixo do gráfico, só quando a ação está na carteira.
@@ -1532,7 +1532,7 @@ function renderMyPos() {
   if (info) notes.push(info.unconfirmed
     ? 'Primeira compra com data a confirmar. Corrija a data no histórico da carteira para o gráfico "Desde a compra" ficar certo.'
     : 'Primeira compra desta posição: ' + fmtDate(info.date) + '.');
-  notes.push('A linha <span class="pm-key">vermelha tracejada</span> marca o seu preço médio. Se ele estiver fora do período, aparece só a etiqueta na borda, com ↑ ou ↓.');
+  notes.push('A linha <span class="pm-key">vermelha</span> (PM) marca o seu preço médio. Se ele estiver fora do período, aparece só a etiqueta na borda, com ↑ ou ↓.');
   const trades = state.trades.filter((x) => x.ticker === t);
   if (trades.some((x) => !x.dateUnconfirmed)) notes.push('<span class="mk buy">C</span> compra e <span class="mk sell">V</span> venda marcam no gráfico os dias das suas operações.');
   if (trades.some((x) => x.dateUnconfirmed)) notes.push('Operações com data a confirmar ficam sem marca.');
@@ -1574,17 +1574,17 @@ function drawTradeMarks(days, lastDays, xAt, yAt, i0, i1) {
   }).join('');
 }
 
-// Linhas horizontais de chartLevels(): tracejado de ponta a ponta, com o rótulo à direita.
+// Linhas horizontais de chartLevels(): linha contínua fina de ponta a ponta, com o rótulo à esquerda.
 // Preço fora da escala: só uma etiqueta junto à borda de cima (↑) ou de baixo (↓), sem linha.
 function drawLevels(fr) {
-  const x2 = fr.W - fr.padR - 6;
+  const x1 = fr.padL + 6;
   // Rótulo sobre um fundo claro (ou escuro, no tema escuro), para não se misturar com velas e linha.
   // base 'auto': yy é a base do texto; 'hanging': yy é o topo.
   const tag = (txt, yy, base, color) => {
     const w = Math.ceil(txt.length * 18 * 0.56) + 12, h = 26;
     const top = base === 'hanging' ? yy - 4 : yy - h + 6;
-    return '<rect x="' + (x2 - w + 6) + '" y="' + top.toFixed(1) + '" width="' + w + '" height="' + h + '" rx="6" fill="var(--card)" fill-opacity="0.92"/>' +
-      '<text x="' + x2 + '" y="' + yy.toFixed(1) + '" text-anchor="end" dominant-baseline="' + base + '" font-size="18" font-weight="600" fill="' + color + '">' + esc(txt) + '</text>';
+    return '<rect x="' + (x1 - 6) + '" y="' + top.toFixed(1) + '" width="' + w + '" height="' + h + '" rx="6" fill="var(--card)" fill-opacity="0.92"/>' +
+      '<text x="' + x1 + '" y="' + yy.toFixed(1) + '" text-anchor="start" dominant-baseline="' + base + '" font-size="18" font-weight="600" fill="' + color + '">' + esc(txt) + '</text>';
   };
   return chartLevels().map((lv) => {
     const color = lv.color || 'var(--brand)';
@@ -1594,7 +1594,7 @@ function drawLevels(fr) {
     const yy = fr.y(lv.price);
     const above = yy - 8 >= top + 18; // sem espaço acima: rótulo vai para baixo da linha
     return '<line x1="' + fr.padL + '" y1="' + yy.toFixed(1) + '" x2="' + (fr.W - fr.padR) + '" y2="' + yy.toFixed(1) + '" stroke="' + color +
-      '" stroke-width="2" stroke-dasharray="8 6"/>' +
+      '" stroke-width="1.2"/>' +
       (lv.label ? tag(lv.label, above ? yy - 8 : yy + 8, above ? 'auto' : 'hanging', color) : '');
   }).join('');
 }
