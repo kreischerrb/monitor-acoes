@@ -223,6 +223,14 @@
   .chart-type { padding-bottom: 4px; }
   .candle-info { padding: 0 16px 14px; font-size: 13px; color: var(--muted); }
   .candle-info:empty { display: none; }
+  /* Sua posição (tela do gráfico de uma ação da carteira) */
+  .my-pos { border-top: 1px solid var(--line); }
+  .my-pos:empty { display: none; }
+  .my-pos .sub-title { border-top: 0; padding-bottom: 0; }
+  .my-pos .pos-note { padding: 0 16px 14px; font-size: 13px; color: var(--muted); }
+  .mk { display: inline-block; width: 16px; height: 16px; line-height: 16px; border-radius: 50%; text-align: center; font-size: 10px; font-weight: 700; vertical-align: -3px; }
+  .mk.buy { background: var(--brand); color: var(--on-brand); }
+  .mk.sell { background: var(--warn-ink); color: var(--card); }
   .candle-info .ci-date { font-weight: 700; color: var(--ink); margin-bottom: 4px; }
   .candle-info .ci-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 12px; }
   .candle-info .ci-grid b { color: var(--ink); font-variant-numeric: tabular-nums; }
@@ -315,6 +323,7 @@
         <button data-range="3mo">3M</button>
         <button data-range="6mo">6M</button>
         <button data-range="1y">1A</button>
+        <button data-range="compra" id="rangeCompra" hidden>Desde a compra</button>
       </div>
       <div class="ranges chart-type" id="chartType">
         <button data-type="linha" aria-pressed="true" class="active">Linha</button>
@@ -323,6 +332,7 @@
       <div class="chart" id="chart"><div class="empty">Carregando gráfico…</div></div>
       <div class="chart-meta" id="chartMeta"></div>
       <div class="candle-info" id="candleInfo"></div>
+      <div class="my-pos" id="myPos"></div>
     </div>
   </section>
 
@@ -509,7 +519,7 @@
 
 // Versão do app. Mude a cada nova versão, junto com a ESPECIFICACAO.md:
 // é com este número que o app instalado descobre que há versão nova.
-const APP_VERSION = '1.9.0';
+const APP_VERSION = '1.10.0';
 
 const API = 'https://brapi.dev/api';
 // Dólar: AwesomeAPI, gratuita e sem token. O token da brapi nunca vai para lá.
@@ -699,7 +709,9 @@ let refreshTimer = null;
 // win: trecho visível com zoom ({ s, e }) ou null para o período inteiro. Só em memória, nunca salvo.
 // plot: posição da área do gráfico no último desenho (usada para converter o toque em dia/vela).
 // extra: Ibovespa ou dólar (item de EXTRAS) quando o detalhe não é de uma ação; null para ações.
-let detail = { ticker: null, extra: null, range: '1mo', hist: null, sel: null, win: null, plot: null };
+// from: aba de onde o gráfico foi aberto ('mercado' ou 'carteira'), para o Voltar e a aba acesa.
+// range 'compra': "Desde a compra", só para ações da carteira (ver rangeSinceBuy).
+let detail = { ticker: null, extra: null, range: '1mo', hist: null, sel: null, win: null, plot: null, from: 'mercado' };
 
 /* ---------- Utilidades ---------- */
 const $ = (id) => document.getElementById(id);
@@ -1200,7 +1212,7 @@ function renderPortfolio() {
 }
 
 function posRow(p, right) {
-  return '<div class="row"><div><div class="sym">' + esc(p.ticker) + '</div>' +
+  return '<div class="row click" data-open-pos="' + esc(p.ticker) + '"><div><div class="sym">' + esc(p.ticker) + '</div>' +
     '<div class="name">' + num.format(p.qty) + ' × ' + brl.format(p.avg) + ' (preço médio)</div>' +
     (p.unconfirmed ? '<span class="tag warn">data a confirmar</span>' : '') + '</div>' +
     '<div style="display:flex;align-items:center;gap:6px">' + right +
@@ -1397,7 +1409,7 @@ function renderAll() {
   renderHistory();
   renderIrpf();
   renderAlerts();
-  if (detail.ticker) renderDetailHead();
+  if (detail.ticker) { renderDetailHead(); renderMyPos(); }
 }
 
 /* ---------- Detalhe e gráfico ---------- */
@@ -1453,34 +1465,157 @@ function renderExtraHead(x) {
 }
 
 // extra: item de EXTRAS para Ibovespa ou dólar; omitido para ações.
-async function openDetail(t, extra) {
+// from: aba de origem ('mercado' ou 'carteira').
+async function openDetail(t, extra, from) {
   detail.extra = extra || null;
   detail.ticker = extra ? extra.symbol : t;
+  detail.from = from === 'carteira' ? 'carteira' : 'mercado';
+  if (detail.range === 'compra' && !sinceBuyInfo(detail.ticker)) detail.range = '1mo';
   showView('detalhe');
   renderDetailHead();
   loadChart();
 }
 
+/* ---------- Gráfico de uma ação da carteira ---------- */
+// Início da posição atual (primeira compra depois da última vez que a quantidade zerou).
+// Devolve { date, unconfirmed } ou null se a ação não está na carteira.
+function sinceBuyInfo(t) {
+  if (!t || detail.extra || !state.portfolio.some((p) => p.ticker === t)) return null;
+  let start = null, unconfirmed = false;
+  computeBook(state.trades.filter((x) => x.ticker === t)).ledger.forEach((l) => {
+    if (l.trade.type === 'C' && start == null) { start = l.trade.date; unconfirmed = !!l.trade.dateUnconfirmed; }
+    if (l.qty <= 0) { start = null; unconfirmed = false; }
+  });
+  return start ? { date: start, unconfirmed } : null;
+}
+
+// Período da brapi que cobre "desde a compra": o menor que alcança a data da compra.
+function rangeSinceBuy(ymd) {
+  const days = (Date.parse(todayYMD() + 'T12:00:00Z') - Date.parse(ymd + 'T12:00:00Z')) / 86400000;
+  const opts = [[5, '5d'], [28, '1mo'], [88, '3mo'], [178, '6mo'], [360, '1y'], [725, '2y'], [1820, '5y']];
+  for (const [d, r] of opts) if (days <= d) return r;
+  return 'max';
+}
+
+// Compras e vendas da ação aberta, para as marcas no gráfico.
+// Operações com "data a confirmar" ficam sem marca, porque a data pode estar errada.
+function chartTrades() {
+  const t = detail.ticker;
+  if (!t || detail.extra) return [];
+  return state.trades.filter((x) => x.ticker === t && !x.dateUnconfirmed);
+}
+
+// Linhas horizontais de preço sobre o gráfico: { price, label, color }.
+// Vazio por enquanto; a etapa 4 (linha de entrada) acrescenta a linha aqui.
+// A escala do gráfico já inclui esses preços, para a linha nunca ficar fora da tela.
+function chartLevels() { return []; }
+
+// Quadro "Sua posição" abaixo do gráfico, só quando a ação está na carteira.
+function renderMyPos() {
+  const el = $('myPos');
+  const t = detail.ticker;
+  const p = !detail.extra && t ? state.portfolio.find((x) => x.ticker === t) : null;
+  if (!p) { el.innerHTML = ''; return; }
+  const q = quotes[t];
+  const cost = p.qty * p.avg;
+  const ok = q && typeof q.price === 'number';
+  const val = ok ? p.qty * q.price : 0, pl = val - cost, pct = cost ? (pl / cost) * 100 : 0;
+  const info = sinceBuyInfo(t);
+  const notes = [];
+  if (info) notes.push(info.unconfirmed
+    ? 'Primeira compra com data a confirmar. Corrija a data no histórico da carteira para o gráfico "Desde a compra" ficar certo.'
+    : 'Primeira compra desta posição: ' + fmtDate(info.date) + '.');
+  const trades = state.trades.filter((x) => x.ticker === t);
+  if (trades.some((x) => !x.dateUnconfirmed)) notes.push('<span class="mk buy">C</span> compra e <span class="mk sell">V</span> venda marcam no gráfico os dias das suas operações.');
+  if (trades.some((x) => x.dateUnconfirmed)) notes.push('Operações com data a confirmar ficam sem marca.');
+  el.innerHTML =
+    '<div class="sub-title">Sua posição</div>' +
+    '<div class="total">' +
+    '<div><span>Quantidade</span><b>' + num.format(p.qty) + '</b></div>' +
+    '<div><span>Preço médio</span><b>' + brl.format(p.avg) + '</b></div>' +
+    '<div><span>Valor atual</span><b>' + (ok ? brl.format(val) : '–') + '</b></div>' +
+    '<div><span>Resultado</span><b class="' + cls(pl) + '">' + (ok ? (pl >= 0 ? '+' : '') + brl.format(pl) + ' (' + signPct(pct) + ')' : '–') + '</b></div>' +
+    '</div>' +
+    (notes.length ? '<div class="pos-note">' + notes.join('<br>') + '</div>' : '');
+}
+
+// Primeira posição (índice de ponto ou vela) com dia igual ou depois de ymd; -1 se nenhuma.
+function firstIndexFrom(days, ymd) {
+  for (let i = 0; i < days.length; i++) if (days[i] >= ymd) return i;
+  return -1;
+}
+
+// Marcas C/V. xAt(i): posição horizontal do ponto/vela i; yAt(i, type): altura da marca.
+// days: dia (AAAA-MM-DD) de cada ponto/vela; lastDays: último dia de cada vela (igual a days na linha).
+function drawTradeMarks(days, lastDays, xAt, yAt, i0, i1) {
+  const byIdx = {};
+  chartTrades().forEach((tr) => {
+    if (!days.length || tr.date < days[0]) return; // antes do período
+    const i = firstIndexFrom(lastDays, tr.date); // fim de semana ou feriado: vai para o pregão seguinte
+    if (i < 0) return;
+    if (i < i0 || i > i1) return;
+    const k = i + tr.type;
+    byIdx[k] = byIdx[k] || { i, type: tr.type };
+  });
+  return Object.values(byIdx).map((m) => {
+    const cx = xAt(m.i), cy = yAt(m.i, m.type);
+    const buy = m.type === 'C';
+    return '<g><circle cx="' + cx.toFixed(1) + '" cy="' + cy.toFixed(1) + '" r="14" fill="' + (buy ? 'var(--brand)' : 'var(--warn-ink)') +
+      '" stroke="var(--card)" stroke-width="2"/><text x="' + cx.toFixed(1) + '" y="' + (cy + 0.5).toFixed(1) +
+      '" text-anchor="middle" dominant-baseline="middle" font-size="16" font-weight="700" fill="' + (buy ? 'var(--on-brand)' : 'var(--card)') + '">' + m.type + '</text></g>';
+  }).join('');
+}
+
+// Linhas horizontais de chartLevels() (etapa 4).
+function drawLevels(fr) {
+  return chartLevels().map((lv) => {
+    const yy = fr.y(lv.price).toFixed(1);
+    return '<line x1="' + fr.padL + '" y1="' + yy + '" x2="' + (fr.W - fr.padR) + '" y2="' + yy + '" stroke="' + (lv.color || 'var(--brand)') +
+      '" stroke-width="2" stroke-dasharray="8 6"/>' +
+      (lv.label ? '<text x="' + (fr.W - fr.padR - 4) + '" y="' + (Number(yy) - 6) + '" text-anchor="end" font-size="14" fill="' + (lv.color || 'var(--brand)') + '">' + esc(lv.label) + '</text>' : '');
+  }).join('');
+}
+function levelPrices() { return chartLevels().map((lv) => lv.price).filter((v) => typeof v === 'number' && isFinite(v)); }
+
 async function loadChart() {
   const t = detail.ticker, range = detail.range;
+  const since = sinceBuyInfo(t);
+  $('rangeCompra').hidden = !since;
   document.querySelectorAll('#ranges button').forEach((b) => b.classList.toggle('active', b.dataset.range === range));
   $('chart').innerHTML = '<div class="empty">Carregando gráfico…</div>';
   $('chartMeta').innerHTML = '';
   $('candleInfo').innerHTML = '';
+  renderMyPos();
   detail.hist = null;
   detail.win = null;
   syncChartTypeButtons();
   try {
     const x = detail.extra;
-    const pts = x && x.kind === 'currency' ? await fetchFxHistory(x.symbol, range) : await fetchHistory(t, range);
+    let pts;
+    let weekly = range === '6mo' || range === '1y';
+    if (range === 'compra') {
+      if (!since) throw new Error('Esta ação não está na carteira');
+      if (since.unconfirmed) throw new Error('A primeira compra está com data a confirmar. Corrija a data no histórico da carteira para ver este período');
+      if (since.date >= todayYMD()) throw new Error('Compra feita hoje. O gráfico desde a compra aparece a partir do próximo pregão');
+      const all = await fetchHistory(t, rangeSinceBuy(since.date));
+      pts = all.filter((p) => spDay(p.t) >= since.date);
+      // Começa no último fechamento antes da compra, se houver, para a linha sair do preço de antes.
+      const before = all.filter((p) => spDay(p.t) < since.date);
+      if (before.length) pts.unshift(before[before.length - 1]);
+      weekly = (Date.parse(todayYMD()) - Date.parse(since.date)) / 86400000 > 120;
+    } else {
+      pts = x && x.kind === 'currency' ? await fetchFxHistory(x.symbol, range) : await fetchHistory(t, range);
+    }
     if (detail.ticker !== t || detail.range !== range) return; // usuário mudou no meio
-    if (pts.length < 2) throw new Error('Histórico insuficiente para este período');
-    detail.hist = { ticker: t, range, pts, days: pts.map((p) => spDay(p.t)), candles: buildCandles(pts, range === '6mo' || range === '1y') };
+    if (pts.length < 2) throw new Error(range === 'compra' ? 'Ainda não há pregões suficientes desde a compra' : 'Histórico insuficiente para este período');
+    detail.hist = { ticker: t, range, pts, days: pts.map((p) => spDay(p.t)), candles: buildCandles(pts, weekly) };
     detail.sel = null;
     renderChart();
   } catch (e) {
     if (detail.ticker !== t || detail.range !== range) return;
-    const hint = e.message === 'Fora do plano gratuito' ? ' O plano gratuito da brapi limita o histórico; tente um período menor.' : '';
+    const hint = e.message === 'Fora do plano gratuito'
+      ? (range === 'compra' ? ' O plano gratuito da brapi limita o histórico e a compra é mais antiga que o período liberado; tente 3M.' : ' O plano gratuito da brapi limita o histórico; tente um período menor.')
+      : '';
     $('chart').innerHTML = '<div class="empty err">' + esc(e.message) + '.' + esc(hint) + '</div>';
   }
 }
@@ -1525,6 +1660,8 @@ const SCALE_FONT = 20; // em unidades do desenho (cerca de 12 px num celular de 
 // minPadL: margem mínima. Com zoom, usa-se a margem do período inteiro, para o gráfico não "tremer" para os lados.
 function chartFrame(min, max, minPadL) {
   const W = 600, H = 320, padR = 8, padT = 16, padB = 16;
+  const lv = levelPrices(); // linhas da etapa 4 sempre dentro da escala
+  if (lv.length) { min = Math.min(min, ...lv); max = Math.max(max, ...lv); }
   const sc = priceScale(min, max, PRICE_FORMATS[detailUnit()].quantum);
   const longest = Math.max(...sc.ticks.map((v) => priceFmt(v).length));
   const padL = Math.max(Math.ceil(longest * SCALE_FONT * 0.56) + 14, minPadL || 0);
@@ -1577,14 +1714,17 @@ function drawChart(pts, win) {
   };
   const dot = v1 === n - 1
     ? '<circle cx="' + x(n - 1).toFixed(1) + '" cy="' + y(last).toFixed(1) + '" r="4" fill="' + color + '"/>' : '';
+  const days = detail.hist ? detail.hist.days : pts.map((p) => spDay(p.t));
+  const marks = drawTradeMarks(days, days, x, (i) => y(vals[i]), v0, v1);
   $('chart').innerHTML =
     '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Gráfico de preço de ' + esc(detailLabel()) + '">' +
     plotClip(fr) + drawScale(fr) +
     '<g clip-path="url(#plotArea)">' +
     '<path d="' + area + '" fill="' + color + '" fill-opacity="0.10"/>' +
     '<path d="' + line + '" fill="none" stroke="' + color + '" stroke-width="2.2" stroke-linejoin="round"/>' +
+    drawLevels(fr) +
     '</g>' + dot +
-    lbl(iMax, vals[iMax], false) + lbl(iMin, vals[iMin], true) +
+    lbl(iMax, vals[iMax], false) + lbl(iMin, vals[iMin], true) + marks +
     '</svg>';
   drawMeta(win ? pts.slice(v0, v1 + 1) : pts, !!win);
 }
@@ -1732,10 +1872,13 @@ function drawCandles(cs, sel, win) {
       '<rect x="' + f(cx - bodyW / 2) + '" y="' + f(top) + '" width="' + f(bodyW) + '" height="' + f(bh) + '" fill="' + color + '"' +
       (on ? ' stroke="var(--ink)" stroke-width="1.5"' : '') + '/>';
   }
+  // Compra: marca abaixo da mínima da vela; venda: acima da máxima.
+  const tm = drawTradeMarks(cs.map((c) => c.day), cs.map((c) => c.lastDay), (i) => padL + slot * (i - s) + slot / 2,
+    (i, type) => (type === 'C' ? Math.min(y(cs[i].low) + 20, H - 15) : Math.max(y(cs[i].high) - 20, 15)), c0, c1);
   $('chart').innerHTML =
     '<svg viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="Gráfico de velas de ' + esc(detailLabel()) + '">' +
     plotClip(fr) + '<g clip-path="url(#plotArea)">' + bg + '</g>' + drawScale(fr) +
-    '<g clip-path="url(#plotArea)">' + marks + '</g></svg>';
+    '<g clip-path="url(#plotArea)">' + marks + drawLevels(fr) + '</g>' + tm + '</svg>';
 }
 
 function drawCandleInfo(c) {
@@ -1754,7 +1897,7 @@ let currentView = 'mercado';
 function showView(v) {
   currentView = v;
   document.querySelectorAll('section.view').forEach((s) => s.classList.toggle('active', s.id === 'view-' + v));
-  const tab = v === 'detalhe' ? 'mercado' : v;
+  const tab = v === 'detalhe' ? detail.from || 'mercado' : v;
   document.querySelectorAll('#tabs button').forEach((b) => b.classList.toggle('active', b.dataset.view === tab));
   if (v !== 'detalhe') { detail.ticker = null; detail.extra = null; }
   window.scrollTo(0, 0);
@@ -1766,7 +1909,7 @@ $('tabs').addEventListener('click', (e) => {
   if (b) showView(b.dataset.view);
 });
 $('refreshBtn').addEventListener('click', refreshAll);
-$('backBtn').addEventListener('click', () => showView('mercado'));
+$('backBtn').addEventListener('click', () => showView(detail.from || 'mercado'));
 $('ranges').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-range]');
   if (!b) return;
@@ -1993,7 +2136,11 @@ $('trCancel').addEventListener('click', resetTradeForm);
 
 $('portfolio').addEventListener('click', (e) => {
   const rm = e.target.closest('[data-remove-pos]');
-  if (!rm) return;
+  if (!rm) {
+    const row = e.target.closest('[data-open-pos]');
+    if (row) openDetail(row.dataset.openPos, null, 'carteira');
+    return;
+  }
   const tk = rm.dataset.removePos;
   const n = state.trades.filter((x) => x.ticker === tk).length;
   if (confirm('Remover ' + tk + ' da carteira? As ' + n + ' operações dela no histórico também serão apagadas.')) {
