@@ -370,6 +370,17 @@
         <button class="btn secondary" id="csvPosBtn">Exportar posição (CSV)</button>
         <button class="btn secondary" id="csvSalesBtn">Exportar vendas (CSV)</button>
       </div>
+      <div class="sub-title">Extrato de um período</div>
+      <div class="ranges" id="stQuick" style="padding-top:8px">
+        <button type="button" data-st="month">Este mês</button>
+        <button type="button" data-st="lastMonth">Mês passado</button>
+        <button type="button" data-st="year">Ano escolhido</button>
+      </div>
+      <form class="inline" id="stForm" autocomplete="off" style="border-top:0;padding-top:0">
+        <label class="grow muted">De<input id="stFrom" type="date" style="width:100%" aria-label="Início do período"></label>
+        <label class="grow muted">Até<input id="stTo" type="date" style="width:100%" aria-label="Fim do período"></label>
+        <div class="form-actions"><button class="btn secondary" type="submit">Exportar extrato (CSV)</button></div>
+      </form>
       <div class="pad muted">Os números são uma ajuda para preencher a declaração, calculados com o que você lançou aqui. Confira com as notas e o informe da sua corretora.</div>
     </div>
     <p class="foot">Sua carteira fica guardada só neste aparelho. Ela nunca é enviada ao GitHub.</p>
@@ -604,7 +615,7 @@ function sortTrades(list) {
 // Compra: soma quantidade e custo (preço × quantidade + custos); preço médio = custo ÷ quantidade.
 // Venda: o preço médio não muda; resultado = valor da venda − custos − preço médio × quantidade.
 function computeBook(list, until) {
-  const pos = {}, sales = [];
+  const pos = {}, sales = [], ledger = []; // ledger: cada operação com a posição logo depois dela
   let error = null;
   const buyDays = new Set(list.filter((t) => t.type === 'C').map((t) => t.ticker + '|' + t.date));
   for (const t of sortTrades(list)) {
@@ -614,6 +625,7 @@ function computeBook(list, until) {
     if (t.type === 'C') {
       p.qty += t.qty; p.cost += t.qty * t.price + costs;
       if (t.dateUnconfirmed) p.unconfirmed = true;
+      ledger.push({ trade: t, qty: p.qty, cost: p.cost, result: null, dayTrade: false });
     } else {
       if (t.qty > p.qty + 1e-9) { if (!error) error = { trade: t, held: p.qty }; continue; }
       const avg = p.qty ? p.cost / p.qty : 0;
@@ -621,9 +633,11 @@ function computeBook(list, until) {
       sales.push({ trade: t, avg, gross, net: gross - costs, result: gross - costs - basis, dayTrade: buyDays.has(t.ticker + '|' + t.date) });
       p.qty -= t.qty; p.cost -= basis;
       if (p.qty < 1e-9) { p.qty = 0; p.cost = 0; p.unconfirmed = false; }
+      const sale = sales[sales.length - 1];
+      ledger.push({ trade: t, qty: p.qty, cost: p.cost, result: sale.result, dayTrade: sale.dayTrade });
     }
   }
-  return { pos, sales, error };
+  return { pos, sales, ledger, error };
 }
 
 function rebuildPortfolio() {
@@ -1826,7 +1840,7 @@ $('history').addEventListener('click', (e) => {
   rebuildPortfolio(); saveState(); renderAll();
 });
 
-$('irYear').addEventListener('change', () => { irYear = Number($('irYear').value); renderIrpf(); });
+$('irYear').addEventListener('change', () => { irYear = Number($('irYear').value); renderIrpf(); setStatementPeriod('year'); });
 
 function csvNum(v, dec) { return v.toFixed(dec).replace('.', ','); }
 function csvQty(v) { return String(Math.round(v * 1e6) / 1e6).replace('.', ','); }
@@ -1850,6 +1864,55 @@ $('csvPosBtn').addEventListener('click', () => {
     r.qty ? csvNum(r.cost / r.qty, 4) : '', csvNum(r.cost, 2), r.unconfirmed ? 'sim' : '']));
   downloadCsv('monitor-acoes-posicao-31-12-' + y + '.csv', rows);
   toast('CSV da posição exportado');
+});
+
+// Extrato de um período: saldo no dia anterior ao início, todas as operações do período em ordem
+// (com a posição depois de cada uma) e saldo no último dia.
+function addDays(ymd, n) {
+  const [y, m, d] = ymd.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + n);
+  return dt.getFullYear() + '-' + String(dt.getMonth() + 1).padStart(2, '0') + '-' + String(dt.getDate()).padStart(2, '0');
+}
+function setStatementPeriod(kind) {
+  const today = todayYMD();
+  let from, to;
+  if (kind === 'month') { from = today.slice(0, 8) + '01'; to = today; }
+  else if (kind === 'lastMonth') { to = addDays(today.slice(0, 8) + '01', -1); from = to.slice(0, 8) + '01'; }
+  else { from = irYear + '-01-01'; to = irYear + '-12-31' < today ? irYear + '-12-31' : today; }
+  $('stFrom').value = from; $('stTo').value = to;
+}
+$('stQuick').addEventListener('click', (e) => { const b = e.target.closest('[data-st]'); if (b) setStatementPeriod(b.dataset.st); });
+
+function statementSaldo(rows, label, untilYMD) {
+  const pos = computeBook(state.trades, untilYMD).pos;
+  Object.keys(pos).sort().forEach((k) => {
+    const p = pos[k];
+    if (p.qty > 0) rows.push([fmtDate(untilYMD), label, k, '', '', '', '', csvQty(p.qty), csvNum(p.cost / p.qty, 4), csvNum(p.cost, 2), '', '']);
+  });
+}
+
+$('stForm').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const from = $('stFrom').value, to = $('stTo').value;
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(from) || !/^\d{4}-\d{2}-\d{2}$/.test(to)) { toast('Escolha as datas De e Até'); return; }
+  if (from > to) { toast('A data De precisa ser antes da data Até'); return; }
+  const rows = [['Data', 'Tipo', 'Código', 'Quantidade', 'Preço (R$)', 'Custos (R$)', 'Valor da operação (R$)',
+    'Quantidade depois', 'Preço médio depois (R$)', 'Custo total depois (R$)', 'Resultado da venda (R$)', 'Observação']];
+  statementSaldo(rows, 'Saldo inicial', addDays(from, -1));
+  let n = 0, result = 0;
+  computeBook(state.trades).ledger.filter((l) => l.trade.date >= from && l.trade.date <= to).forEach((l) => {
+    const t = l.trade, buy = t.type === 'C';
+    const obs = [t.initial ? 'compra inicial' : '', t.dateUnconfirmed ? 'data a confirmar' : '', l.dayTrade ? 'possível day trade' : ''].filter(Boolean).join(', ');
+    rows.push([fmtDate(t.date), buy ? 'Compra' : 'Venda', t.ticker, csvQty(t.qty), csvNum(t.price, 2), csvNum(t.costs || 0, 2),
+      csvNum(t.qty * t.price + (buy ? 1 : -1) * (t.costs || 0), 2), csvQty(l.qty), l.qty ? csvNum(l.cost / l.qty, 4) : '',
+      csvNum(l.cost, 2), buy ? '' : csvNum(l.result, 2), obs]);
+    if (!buy) result += l.result;
+    n++;
+  });
+  statementSaldo(rows, 'Saldo final', to);
+  rows.push(['', 'Resultado das vendas no período', '', '', '', '', '', '', '', '', csvNum(result, 2), '']);
+  downloadCsv('monitor-acoes-extrato-' + fmtDate(from).replace(/\//g, '-') + '-a-' + fmtDate(to).replace(/\//g, '-') + '.csv', rows);
+  toast('Extrato exportado (' + n + (n === 1 ? ' operação)' : ' operações)'));
 });
 
 $('csvSalesBtn').addEventListener('click', () => {
@@ -2129,6 +2192,7 @@ window.addEventListener('hashchange', handleRadarLink);
 if (state._migrated) { delete state._migrated; saveState(); toast('Suas posições viraram compras iniciais no Histórico'); }
 else delete state._migrated;
 resetTradeForm();
+setStatementPeriod('month');
 applyTheme();
 $('appVersion').textContent = 'Versão ' + APP_VERSION;
 renderSettings();
