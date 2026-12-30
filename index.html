@@ -213,6 +213,7 @@
     padding: 6px 12px; font-size: 13px; font-weight: 600; cursor: pointer;
   }
   .ranges button.active { background: var(--brand); border-color: var(--brand); color: var(--on-brand); }
+  .ranges.pf-view { padding: 0 0 10px; }
   /* pan-y: o navegador só cuida da rolagem vertical; pinça e arrasto lateral ficam com o app */
   .chart { padding: 4px 8px 8px; min-height: 160px; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
   .chart.velas { cursor: pointer; }
@@ -328,6 +329,10 @@
   <!-- CARTEIRA -->
   <section class="view" id="view-carteira">
     <h2>Resumo</h2>
+    <div class="ranges pf-view" id="pfView" role="group" aria-label="Resultado da carteira">
+      <button data-view="compra" aria-pressed="true" class="active">Desde a compra</button>
+      <button data-view="mes" aria-pressed="false">No mês</button>
+    </div>
     <div class="card" id="portfolioTotal"></div>
 
     <h2>Posições</h2>
@@ -504,7 +509,7 @@
 
 // Versão do app. Mude a cada nova versão, junto com a ESPECIFICACAO.md:
 // é com este número que o app instalado descobre que há versão nova.
-const APP_VERSION = '1.8.0';
+const APP_VERSION = '1.9.0';
 
 const API = 'https://brapi.dev/api';
 // Dólar: AwesomeAPI, gratuita e sem token. O token da brapi nunca vai para lá.
@@ -522,6 +527,10 @@ const THEMES = ['auto', 'light', 'dark'];
 const THEME_NAMES = { auto: 'Automático', light: 'Claro', dark: 'Escuro' };
 const THEME_COLOR = { light: '#0f5c4d', dark: '#0d3a31' }; // cor da barra do navegador e do celular
 const CHART_TYPES = ['linha', 'velas']; // tipo de gráfico da tela de detalhe
+const PF_VIEWS = ['compra', 'mes']; // carteira: resultado desde a compra ou acumulado do mês
+// Fechamento do mês anterior de cada ação (dado de mercado, não da carteira), guardado à parte
+// para ser consultado uma vez por mês.
+const MONTH_KEY = 'monitorAcoes.mesBase';
 
 const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const num = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
@@ -544,7 +553,7 @@ function defaultState() {
     trades: [],      // operações: { id, ticker, type: 'C'|'V', date: 'AAAA-MM-DD', qty, price, costs, initial?, dateUnconfirmed? }
     portfolio: [],   // { id, ticker, qty, avg } — calculado a partir de trades (rebuildPortfolio), nunca digitado
     alerts: [],      // { id, ticker, op: 'acima'|'abaixo', value, active, triggeredAt }
-    settings: { token: '', refreshMin: 15, theme: 'auto', chartType: 'linha' } // theme: 'auto' | 'light' | 'dark'; chartType: 'linha' | 'velas'
+    settings: { token: '', refreshMin: 15, theme: 'auto', chartType: 'linha', portfolioView: 'compra' } // theme: 'auto' | 'light' | 'dark'; chartType: 'linha' | 'velas'; portfolioView: 'compra' | 'mes'
   };
 }
 
@@ -559,6 +568,8 @@ function loadState() {
     if (!THEMES.includes(settings.theme)) settings.theme = 'auto';
     // Dados de versões anteriores não têm tipo de gráfico: entram na linha.
     if (!CHART_TYPES.includes(settings.chartType)) settings.chartType = 'linha';
+    // Dados de versões anteriores não têm a escolha da carteira: abrem em "Desde a compra".
+    if (!PF_VIEWS.includes(settings.portfolioView)) settings.portfolioView = 'compra';
     const oldPortfolio = Array.isArray(s.portfolio) ? s.portfolio : [];
     // Versões até a 1.7.0 não têm histórico: cada posição vira uma "compra inicial"
     // com a mesma quantidade e o mesmo preço médio, e a data fica para confirmar.
@@ -954,6 +965,7 @@ async function refreshAll() {
   btn.textContent = '↻ Atualizar';
   checkAlerts();
   renderAll();
+  if (state.settings.portfolioView === 'mes') loadMonthBases(true);
   if (refreshPending) { refreshPending = false; refreshAll(); }
 }
 
@@ -1050,7 +1062,109 @@ function renderWatchlist() {
   }).join('');
 }
 
+/* ---------- Acumulado do mês ---------- */
+// Base: fechamento do último pregão antes do dia 1 do mês atual, por ação.
+let monthBase = loadMonthBase(); // { month: 'AAAA-MM', closes: { TICKER: { close, date } } }
+const monthErrors = {};          // TICKER -> mensagem (só nesta abertura; tenta de novo ao atualizar)
+const monthLoading = new Set();
+
+function curMonth() { return todayYMD().slice(0, 7); }
+function loadMonthBase() {
+  try {
+    const m = JSON.parse(localStorage.getItem(MONTH_KEY) || 'null');
+    if (m && m.month === curMonth() && m.closes && typeof m.closes === 'object') return m;
+  } catch (e) { /* ignora e consulta de novo */ }
+  return { month: curMonth(), closes: {} };
+}
+function saveMonthBase() {
+  try { localStorage.setItem(MONTH_KEY, JSON.stringify(monthBase)); } catch (e) { /* só perde o atalho */ }
+}
+// Dia (AAAA-MM-DD) de um ponto do histórico. A brapi marca o dia por volta da meia-noite;
+// somar 12 h evita que o fuso jogue o pregão para o dia anterior.
+function histDay(t) { return new Date(t + 12 * 3600 * 1000).toISOString().slice(0, 10); }
+
+function monthMonthName(ymd) {
+  return ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'][Number(ymd.slice(5, 7)) - 1];
+}
+
+// Busca o fechamento do mês anterior das ações da carteira que ainda não têm.
+// Só roda com a carteira em "No mês", para não gastar consultas à toa.
+async function loadMonthBases(retryErrors) {
+  if (monthBase.month !== curMonth()) {
+    monthBase = { month: curMonth(), closes: {} };
+    Object.keys(monthErrors).forEach((k) => delete monthErrors[k]);
+  }
+  if (retryErrors) Object.keys(monthErrors).forEach((k) => delete monthErrors[k]);
+  const start = monthBase.month + '-01';
+  const need = state.portfolio.map((p) => p.ticker)
+    .filter((t) => heldAtMonthStart(t) > 0 && !monthBase.closes[t] && !monthErrors[t] && !monthLoading.has(t));
+  if (!need.length) return;
+  need.forEach((t) => monthLoading.add(t));
+  renderPortfolio();
+  await Promise.all(need.map(async (t) => {
+    try {
+      const h = await fetchHistory(t, '3mo');
+      const before = h.filter((p) => histDay(p.t) < start);
+      const last = before[before.length - 1];
+      if (!last) throw new Error('Sem o fechamento do mês anterior');
+      monthBase.closes[t] = { close: last.close, date: histDay(last.t) };
+    } catch (e) {
+      monthErrors[t] = e.message;
+    } finally {
+      monthLoading.delete(t);
+    }
+  }));
+  saveMonthBase();
+  renderPortfolio();
+}
+
+// Compras com "data a confirmar" contam como feitas antes do mês: são posições que já existiam
+// antes da versão 1.8.0. Quando a data é corrigida, vale a data certa.
+function beforeMonth(t, start) { return t.date < start || t.dateUnconfirmed; }
+
+function heldAtMonthStart(ticker) {
+  const start = monthBase.month + '-01';
+  const list = state.trades.filter((t) => t.ticker === ticker && beforeMonth(t, start));
+  const p = computeBook(list).pos[ticker];
+  return p ? p.qty : 0;
+}
+
+// Resultado no mês de uma posição: valor de hoje + vendas do mês − (quantidade no início do mês ×
+// fechamento do mês anterior + compras do mês). Ação comprada neste mês fica sem "No mês".
+function monthStats(p, price) {
+  const start = monthBase.month + '-01';
+  const startQty = heldAtMonthStart(p.ticker);
+  if (!(startQty > 0)) return { status: 'new' };
+  const b = monthBase.closes[p.ticker];
+  if (!b) return monthErrors[p.ticker] ? { status: 'error', msg: monthErrors[p.ticker] } : { status: 'loading' };
+  let buys = 0, sells = 0;
+  state.trades.forEach((t) => {
+    if (t.ticker !== p.ticker || beforeMonth(t, start)) return;
+    if (t.type === 'C') buys += t.qty * t.price + (t.costs || 0);
+    else sells += t.qty * t.price - (t.costs || 0);
+  });
+  const startValue = startQty * b.close;
+  const value = p.qty * price;
+  const pl = value + sells - startValue - buys;
+  const basis = startValue + buys;
+  return { status: 'ok', startValue, value, pl, basis, pct: basis ? (pl / basis) * 100 : 0, moved: buys > 0 || sells > 0, baseDate: b.date };
+}
+
+function plHtml(pl, pct) {
+  return '<div class="chg ' + cls(pl) + '">' + (pl >= 0 ? '+' : '') + brl.format(pl) + ' (' + signPct(pct) + ')</div>';
+}
+
+function renderPfView() {
+  document.querySelectorAll('#pfView button').forEach((b) => {
+    const on = b.dataset.view === state.settings.portfolioView;
+    b.classList.toggle('active', on);
+    b.setAttribute('aria-pressed', on ? 'true' : 'false');
+  });
+}
+
 function renderPortfolio() {
+  renderPfView();
+  if (state.settings.portfolioView === 'mes') return renderPortfolioMonth();
   const el = $('portfolio');
   let invested = 0, current = 0, priced = 0;
   if (!state.portfolio.length) {
@@ -1066,16 +1180,11 @@ function renderPortfolio() {
         current += val; priced += cost;
         const pl = val - cost;
         const plPct = cost ? (pl / cost) * 100 : 0;
-        right = '<div class="right"><div class="price">' + brl.format(val) + '</div>' +
-          '<div class="chg ' + cls(pl) + '">' + (pl >= 0 ? '+' : '') + brl.format(pl) + ' (' + signPct(plPct) + ')</div></div>';
+        right = '<div class="right"><div class="price">' + brl.format(val) + '</div>' + plHtml(pl, plPct) + '</div>';
       } else {
         right = '<div class="right"><div class="err">' + esc((q && q.error) || 'Sem cotação') + '</div></div>';
       }
-      return '<div class="row"><div><div class="sym">' + esc(p.ticker) + '</div>' +
-        '<div class="name">' + num.format(p.qty) + ' × ' + brl.format(p.avg) + ' (preço médio)</div>' +
-        (p.unconfirmed ? '<span class="tag warn">data a confirmar</span>' : '') + '</div>' +
-        '<div style="display:flex;align-items:center;gap:6px">' + right +
-        '<button class="x" data-remove-pos="' + esc(p.ticker) + '" aria-label="Remover posição ' + esc(p.ticker) + '">×</button></div></div>';
+      return posRow(p, right);
     }).join('');
   }
   const pl = current - priced;
@@ -1088,6 +1197,69 @@ function renderPortfolio() {
     '<div><span>Resultado %</span><b class="' + cls(pl) + '">' + (priced ? signPct(plPct) : '–') + '</b></div>' +
     '</div>' +
     (priced && priced < invested ? '<div class="pad muted" style="padding-top:0">Algumas posições estão sem cotação e ficaram fora do valor atual.</div>' : '');
+}
+
+function posRow(p, right) {
+  return '<div class="row"><div><div class="sym">' + esc(p.ticker) + '</div>' +
+    '<div class="name">' + num.format(p.qty) + ' × ' + brl.format(p.avg) + ' (preço médio)</div>' +
+    (p.unconfirmed ? '<span class="tag warn">data a confirmar</span>' : '') + '</div>' +
+    '<div style="display:flex;align-items:center;gap:6px">' + right +
+    '<button class="x" data-remove-pos="' + esc(p.ticker) + '" aria-label="Remover posição ' + esc(p.ticker) + '">×</button></div></div>';
+}
+
+function renderPortfolioMonth() {
+  const el = $('portfolio');
+  let startValue = 0, current = 0, pl = 0, basis = 0, included = 0, moved = false, baseDate = '';
+  const fresh = [], missing = [];
+  let needFetch = false;
+  if (!state.portfolio.length) {
+    el.innerHTML = '<div class="empty">Nenhuma posição ainda. Lance sua primeira compra em Nova operação, logo abaixo.</div>';
+  } else {
+    el.innerHTML = state.portfolio.map((p) => {
+      const q = quotes[p.ticker];
+      let right;
+      if (!q || typeof q.price !== 'number') {
+        missing.push(p.ticker);
+        right = '<div class="right"><div class="err">' + esc((q && q.error) || 'Sem cotação') + '</div></div>';
+        return posRow(p, right);
+      }
+      const val = p.qty * q.price;
+      const m = monthStats(p, q.price);
+      if (m.status === 'ok') {
+        included++; startValue += m.startValue; current += m.value; pl += m.pl; basis += m.basis;
+        if (m.moved) moved = true;
+        if (!baseDate || m.baseDate > baseDate) baseDate = m.baseDate;
+        right = '<div class="right"><div class="price">' + brl.format(val) + '</div>' + plHtml(m.pl, m.pct) + '</div>';
+      } else if (m.status === 'new') {
+        fresh.push(p.ticker);
+        right = '<div class="right"><div class="price">' + brl.format(val) + '</div><div class="muted">Comprada neste mês</div></div>';
+      } else if (m.status === 'loading') {
+        missing.push(p.ticker);
+        if (!monthLoading.has(p.ticker)) needFetch = true;
+        right = '<div class="right"><div class="price">' + brl.format(val) + '</div><div class="muted">Buscando o mês…</div></div>';
+      } else {
+        missing.push(p.ticker);
+        right = '<div class="right"><div class="price">' + brl.format(val) + '</div><div class="err">' + esc(m.msg) + '</div></div>';
+      }
+      return posRow(p, right);
+    }).join('');
+  }
+  const pct = basis ? (pl / basis) * 100 : 0;
+  const notes = [];
+  if (included && baseDate) notes.push('Desde o fechamento de ' + fmtDate(baseDate) + ', último pregão de ' + monthMonthName(baseDate) + '.');
+  if (moved) notes.push('Compras e vendas do mês já descontadas.');
+  if (fresh.length) notes.push(fresh.join(', ') + (fresh.length > 1 ? ' foram compradas neste mês e entram' : ' foi comprada neste mês e entra') + ' a partir do próximo.');
+  if (missing.length) notes.push('Sem dados do mês agora: ' + missing.join(', ') + '.');
+  $('portfolioTotal').innerHTML =
+    '<div class="total">' +
+    '<div><span>Início do mês</span><b>' + (included ? brl.format(startValue) : '–') + '</b></div>' +
+    '<div><span>Valor atual</span><b>' + (included ? brl.format(current) : '–') + '</b></div>' +
+    '<div><span>Resultado no mês</span><b class="' + cls(pl) + '">' + (included ? (pl >= 0 ? '+' : '') + brl.format(pl) : '–') + '</b></div>' +
+    '<div><span>Resultado no mês %</span><b class="' + cls(pl) + '">' + (included ? signPct(pct) : '–') + '</b></div>' +
+    '</div>' +
+    (notes.length ? '<div class="pad muted" style="padding-top:0">' + notes.map(esc).join('<br>') + '</div>' : '');
+  // Ação nova na carteira (ou data corrigida para antes do mês): busca o fechamento que falta.
+  if (needFetch) setTimeout(() => loadMonthBases(false), 0);
 }
 
 function renderAlerts() {
@@ -1601,6 +1773,14 @@ $('ranges').addEventListener('click', (e) => {
   detail.range = b.dataset.range;
   loadChart();
 });
+$('pfView').addEventListener('click', (e) => {
+  const b = e.target.closest('button[data-view]');
+  if (!b || !PF_VIEWS.includes(b.dataset.view)) return;
+  state.settings.portfolioView = b.dataset.view;
+  saveState();
+  renderPortfolio();
+  if (b.dataset.view === 'mes') loadMonthBases(true);
+});
 $('chartType').addEventListener('click', (e) => {
   const b = e.target.closest('button[data-type]');
   if (!b || !CHART_TYPES.includes(b.dataset.type)) return;
@@ -1989,7 +2169,7 @@ $('exportBtn').addEventListener('click', () => {
   const data = {
     app: 'monitor-acoes', version: 1, exportedAt: new Date().toISOString(),
     watchlist: state.watchlist, trades: state.trades, portfolio: state.portfolio, alerts: state.alerts,
-    settings: { refreshMin: state.settings.refreshMin, theme: state.settings.theme, chartType: state.settings.chartType } // o token NÃO vai para o backup
+    settings: { refreshMin: state.settings.refreshMin, theme: state.settings.theme, chartType: state.settings.chartType, portfolioView: state.settings.portfolioView } // o token NÃO vai para o backup
   };
   const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
   const a = document.createElement('a');
@@ -2023,6 +2203,8 @@ $('importFile').addEventListener('change', async () => {
     if (d.settings && THEMES.includes(d.settings.theme)) state.settings.theme = d.settings.theme;
     // Backup antigo, sem tipo de gráfico: a escolha deste aparelho fica como está.
     if (d.settings && CHART_TYPES.includes(d.settings.chartType)) state.settings.chartType = d.settings.chartType;
+    // Backup antigo, sem a escolha da carteira: a deste aparelho fica como está.
+    if (d.settings && PF_VIEWS.includes(d.settings.portfolioView)) state.settings.portfolioView = d.settings.portfolioView;
     saveState(); applyTheme(); renderSettings(); scheduleRefresh(); renderAll();
     toast('Backup importado');
     refreshAll();
@@ -2035,6 +2217,8 @@ $('importFile').addEventListener('change', async () => {
 $('resetBtn').addEventListener('click', () => {
   if (!confirm('Apagar lista, carteira, alertas e token deste aparelho? Exporte um backup antes, se quiser guardar.')) return;
   state = defaultState();
+  try { localStorage.removeItem(MONTH_KEY); } catch (e) { /* nada a apagar */ }
+  monthBase = { month: curMonth(), closes: {} };
   resetTradeForm(); rebuildPortfolio();
   saveState(); applyTheme(); renderSettings(); scheduleRefresh(); renderAll();
   toast('Dados apagados');
