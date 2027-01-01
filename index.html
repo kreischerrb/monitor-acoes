@@ -383,10 +383,6 @@
 
   <!-- RESULTADO -->
   <section class="view" id="view-resultado">
-    <h2>Performance da carteira (em aberto)</h2>
-    <div class="card" id="openTotal"></div>
-    <div class="card"><div id="openList"></div></div>
-
     <h2>Resultado do mês para o IR</h2>
     <div class="card">
       <label class="field"><span>Ano (situação em 31/12 para a declaração)</span><select id="irYear"></select></label>
@@ -517,7 +513,7 @@
 
 // Versão do app. Mude a cada nova versão, junto com a ESPECIFICACAO.md:
 // é com este número que o app instalado descobre que há versão nova.
-const APP_VERSION = '1.12.0';
+const APP_VERSION = '1.12.1';
 
 const API = 'https://brapi.dev/api';
 // Dólar: AwesomeAPI, gratuita e sem token. O token da brapi nunca vai para lá.
@@ -707,7 +703,7 @@ let refreshTimer = null;
 // win: trecho visível com zoom ({ s, e }) ou null para o período inteiro. Só em memória, nunca salvo.
 // plot: posição da área do gráfico no último desenho (usada para converter o toque em dia/vela).
 // extra: Ibovespa ou dólar (item de EXTRAS) quando o detalhe não é de uma ação; null para ações.
-// from: aba de onde o gráfico foi aberto ('mercado', 'carteira' ou 'resultado'), para o Voltar e a aba acesa.
+// from: aba de onde o gráfico foi aberto ('mercado' ou 'carteira'), para o Voltar e a aba acesa.
 // range 'compra': "Desde a compra", só para ações da carteira (ver rangeSinceBuy).
 let detail = { ticker: null, extra: null, range: '1mo', hist: null, sel: null, win: null, plot: null, from: 'mercado' };
 
@@ -1169,10 +1165,12 @@ function renderPortfolio() {
     '<div class="total">' +
     '<div><span>Investido</span><b>' + brl.format(invested) + '</b></div>' +
     '<div><span>Valor atual</span><b>' + (priced ? brl.format(current) : '–') + '</b></div>' +
-    '<div><span>Resultado</span><b class="' + cls(pl) + '">' + (priced ? (pl >= 0 ? '+' : '') + brl.format(pl) : '–') + '</b></div>' +
-    '<div><span>Resultado %</span><b class="' + cls(pl) + '">' + (priced ? signPct(plPct) : '–') + '</b></div>' +
+    '<div><span>Resultado em aberto</span><b class="' + cls(pl) + '">' + (priced ? (pl >= 0 ? '+' : '') + brl.format(pl) : '–') + '</b></div>' +
+    '<div><span>Resultado em aberto %</span><b class="' + cls(pl) + '">' + (priced ? signPct(plPct) : '–') + '</b></div>' +
     '</div>' +
-    (priced && priced < invested ? '<div class="pad muted" style="padding-top:0">Algumas posições estão sem cotação e ficaram fora do valor atual.</div>' : '');
+    '<div class="pad muted" style="padding-top:0">Em aberto: o que você ganharia ou perderia vendendo hoje, comparado ao preço médio. ' +
+    'Vira resultado realizado (aba Resultado) quando você vende.' +
+    (priced && priced < invested ? ' Algumas posições estão sem cotação e ficaram fora do valor atual.' : '') + '</div>';
 }
 
 function posRow(p, right) {
@@ -1324,45 +1322,6 @@ const IR_RULES = {
 };
 const MONTHS_SHORT = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
 let irMonthSel = null; // 'AAAA-MM' tocado no calendário (só em memória)
-
-function renderResult() {
-  renderOpen();
-}
-
-// Performance das posições abertas: o que daria vender hoje, comparado ao preço médio.
-function renderOpen() {
-  let invested = 0, current = 0, priced = 0;
-  const rows = state.portfolio.map((p) => {
-    const q = quotes[p.ticker];
-    const cost = p.qty * p.avg;
-    invested += cost;
-    let right;
-    if (q && typeof q.price === 'number') {
-      const val = p.qty * q.price;
-      current += val; priced += cost;
-      const pl = val - cost;
-      right = '<div class="right"><div class="price">' + brl.format(val) + '</div>' + plHtml(pl, cost ? (pl / cost) * 100 : 0) + '</div>';
-    } else {
-      right = '<div class="right"><div class="err">' + esc((q && q.error) || 'Sem cotação') + '</div></div>';
-    }
-    return '<div class="row click" data-open-res="' + esc(p.ticker) + '"><div><div class="sym">' + esc(p.ticker) + '</div>' +
-      '<div class="name">Custo ' + brl.format(cost) + '</div></div>' + right + '</div>';
-  });
-  $('openList').innerHTML = rows.length ? rows.join('')
-    : '<div class="empty">Nenhuma posição aberta. As compras lançadas na Carteira aparecem aqui.</div>';
-  const pl = current - priced;
-  const pct = priced ? (pl / priced) * 100 : 0;
-  $('openTotal').innerHTML =
-    '<div class="total">' +
-    '<div><span>Custo das posições</span><b>' + brl.format(invested) + '</b></div>' +
-    '<div><span>Valor atual</span><b>' + (priced ? brl.format(current) : '–') + '</b></div>' +
-    '<div><span>Resultado em aberto</span><b class="' + cls(pl) + '">' + (priced ? (pl >= 0 ? '+' : '') + brl.format(pl) : '–') + '</b></div>' +
-    '<div><span>Resultado em aberto %</span><b class="' + cls(pl) + '">' + (priced ? signPct(pct) : '–') + '</b></div>' +
-    '</div>' +
-    '<div class="pad muted" style="padding-top:0">É o que você ganharia ou perderia vendendo hoje, comparado ao preço médio. ' +
-    'Só entra no resultado do mês (e no IR) quando você vende.' +
-    (priced && priced < invested ? ' Algumas posições estão sem cotação e ficaram fora do valor atual.' : '') + '</div>';
-}
 
 // Feriados nacionais (bancos fechados), para achar o último dia útil do mês.
 function easterDate(y) {
@@ -1563,7 +1522,6 @@ function renderAll() {
   renderPortfolio();
   renderHistory();
   renderIrpf();
-  renderResult();
   if (detail.ticker) { renderDetailHead(); renderMyPos(); }
 }
 
@@ -1620,11 +1578,11 @@ function renderExtraHead(x) {
 }
 
 // extra: item de EXTRAS para Ibovespa ou dólar; omitido para ações.
-// from: aba de origem ('mercado', 'carteira' ou 'resultado').
+// from: aba de origem ('mercado' ou 'carteira').
 async function openDetail(t, extra, from) {
   detail.extra = extra || null;
   detail.ticker = extra ? extra.symbol : t;
-  detail.from = from === 'carteira' || from === 'resultado' ? from : 'mercado';
+  detail.from = from === 'carteira' ? 'carteira' : 'mercado';
   if (detail.range === 'compra' && !sinceBuyInfo(detail.ticker)) detail.range = '1mo';
   showView('detalhe');
   renderDetailHead();
@@ -2346,10 +2304,6 @@ $('irCal').addEventListener('click', (e) => {
   if (!b) return;
   irMonthSel = b.dataset.month;
   renderIrCalendar(irYear);
-});
-$('openList').addEventListener('click', (e) => {
-  const row = e.target.closest('[data-open-res]');
-  if (row) openDetail(row.dataset.openRes, null, 'resultado');
 });
 $('csvMonthsBtn').addEventListener('click', () => {
   const y = irYear;
